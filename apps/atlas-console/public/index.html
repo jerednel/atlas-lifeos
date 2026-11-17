@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="/vendor/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="style.css">
+  <!-- the NOTES editor (CodeMirror) loads as ES modules served from node_modules -->
+  <script type="importmap">
+{
+  "imports": {
+    "@codemirror/autocomplete": "/vendor/@codemirror/autocomplete/dist/index.js",
+    "@codemirror/commands": "/vendor/@codemirror/commands/dist/index.js",
+    "@codemirror/lang-css": "/vendor/@codemirror/lang-css/dist/index.js",
+    "@codemirror/lang-html": "/vendor/@codemirror/lang-html/dist/index.js",
+    "@codemirror/lang-javascript": "/vendor/@codemirror/lang-javascript/dist/index.js",
+    "@codemirror/lang-markdown": "/vendor/@codemirror/lang-markdown/dist/index.js",
+    "@codemirror/language": "/vendor/@codemirror/language/dist/index.js",
+    "@codemirror/lint": "/vendor/@codemirror/lint/dist/index.js",
+    "@codemirror/state": "/vendor/@codemirror/state/dist/index.js",
+    "@codemirror/streamparser": "/vendor/@codemirror/streamparser/dist/index.js",
+    "@codemirror/view": "/vendor/@codemirror/view/dist/index.js",
+    "@lezer/common": "/vendor/@lezer/common/dist/index.js",
+    "@lezer/css": "/vendor/@lezer/css/dist/index.js",
+    "@lezer/highlight": "/vendor/@lezer/highlight/dist/index.js",
+    "@lezer/html": "/vendor/@lezer/html/dist/index.js",
+    "@lezer/javascript": "/vendor/@lezer/javascript/dist/index.js",
+    "@lezer/lr": "/vendor/@lezer/lr/dist/index.js",
+    "@lezer/markdown": "/vendor/@lezer/markdown/dist/index.js",
+    "style-mod": "/vendor/style-mod/src/style-mod.js",
+    "w3c-keyname": "/vendor/w3c-keyname/index.js",
+    "crelt": "/vendor/crelt/index.js",
+    "@marijn/find-cluster-break": "/vendor/@marijn/find-cluster-break/src/index.js"
+  }
+}
+  </script>
+</head>
+<body>
+  <div id="crt">
+    <div class="screen" id="screen">
+      <header>
+        <div class="brand"><span class="logo">ATLAS</span><span class="ver">LIFEOS TERMINAL</span></div>
+        <nav id="tabs">
+          <button data-tab="comms" class="on">COMMS</button>
+          <button data-tab="notes">NOTES</button>
+          <button data-tab="feed">FEED <b id="feed-badge"></b></button>
+          <button data-tab="sys">SYS</button>
+          <button data-tab="mem">MEM</button>
+          <button data-tab="agents">AGENTS <b id="agents-badge"></b></button>
+        </nav>
+        <div class="clock"><button id="theme-btn" title="Switch theme"></button><span id="date"></span><span id="time"></span></div>
+      </header>
+
+      <main>
+        <section class="panel" id="panel">
+          <div class="tab on" id="tab-comms">
+            <div id="transcript"></div>
+            <div id="permissions"></div>
+            <form id="composer" autocomplete="off">
+              <span class="prompt">&gt;</span>
+              <textarea id="input" rows="1" placeholder="Ask Atlas anything. /new starts a fresh thread." spellcheck="false"></textarea>
+              <button type="submit" id="send">SEND</button>
+            </form>
+          </div>
+          <div class="tab" id="tab-notes">
+            <div class="toolbar">
+              <span class="note-nav">
+                <button id="note-prev" title="Previous day">◀</button>
+                <span id="note-date"></span>
+                <button id="note-next" title="Next day">▶</button>
+                <button id="note-today">TODAY</button>
+              </span>
+              <span id="note-status"></span>
+            </div>
+            <div class="notes-body">
+              <div id="note-editor"></div>
+              <section id="today" tabindex="0" aria-label="Today"></section>
+            </div>
+          </div>
+          <div class="tab" id="tab-feed">
+            <div class="toolbar">
+              <span>SIGNALS · LAST 7 DAYS</span>
+              <label><input type="checkbox" id="show-silent"> SHOW SILENT RUNS</label>
+            </div>
+            <div id="feed"></div>
+          </div>
+          <div class="tab" id="tab-sys">
+            <div class="toolbar"><span>SUBSYSTEMS · LATEST RUN PER JOB</span></div>
+            <div id="jobs"></div>
+          </div>
+          <div class="tab" id="tab-mem">
+            <div class="toolbar"><span>SHORT-TERM MEMORY · ALWAYS IN CONTEXT</span><button id="mem-refresh">REFRESH</button></div>
+            <div id="memory" class="md"></div>
+          </div>
+          <div class="tab" id="tab-agents">
+            <div class="agents-body">
+              <div class="agent-side">
+                <div class="toolbar"><span id="agent-count"></span>
+                  <span class="agent-plus-wrap"><button id="agent-plus" title="New agent: a fresh worktree and session">+ NEW</button>
+                    <span id="agent-engines" role="menu"><button data-engine="claude" role="menuitem">CLAUDE CODE</button><button data-engine="copilot" role="menuitem">COPILOT</button></span></span></div>
+                <form id="agent-new" hidden onsubmit="return false">
+                  <textarea id="agent-task" rows="4" placeholder="What should the agent do?" spellcheck="false"></textarea>
+                  <label>REPO <select id="agent-repo"></select></label>
+                  <label>ENGINE <select id="agent-engine"><option value="claude">Claude Code</option><option value="copilot">Copilot</option></select></label>
+                  <div class="row"><button type="button" id="agent-go">START</button><button type="button" id="agent-cancel">CANCEL</button></div>
+                </form>
+                <div id="agent-list"></div>
+              </div>
+              <div class="agent-main">
+                <div id="agent-head"></div>
+                <div id="agent-terms"><div id="agent-idle"></div></div>
+                <div id="agent-diff" hidden></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <aside>
+          <div class="core">
+            <canvas id="globe"></canvas>
+            <div id="core-state">IDLE</div>
+          </div>
+          <canvas id="wave"></canvas>
+          <div class="vitals" id="vitals"></div>
+          <div class="latest">
+            <div class="label">LAST SIGNAL</div>
+            <div id="latest"></div>
+          </div>
+        </aside>
+      </main>
+
+      <footer id="statusbar"></footer>
+      <div id="boot"></div>
+    </div>
+  </div>
+
+  <script src="md.js"></script>
+  <script src="globe.js"></script>
+  <script src="app.js"></script>
+  <script src="today.js"></script>
+  <script type="module" src="notes.js"></script>
+  <script type="module" src="agents.js"></script>
+</body>
+</html>

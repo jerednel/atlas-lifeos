@@ -1,0 +1,26 @@
+{
+  "name": "atlas-console",
+  "private": true,
+  "type": "module",
+  "description": "Atlas console: a Pip-Boy style local UI for job updates and chat with Atlas",
+  "scripts": {
+    "start": "node server.mjs",
+    "postinstall": "chmod +x node_modules/node-pty/prebuilds/*/spawn-helper"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.326",
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
+    "@lezer/highlight": "^1.2.5",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "node-pty": "^1.1.0",
+    "ws": "^8.23.0"
+  }
+}

@@ -1,0 +1,17 @@
+# Tools this job is meant to use (see jobs/run-job.sh). Passed to the agent as guidance; hard stops live in denied-tools.
+Read
+Glob
+Grep
+Write
+Edit
+ToolSearch
+mcp__atlassian__searchJiraIssuesUsingJql
+mcp__atlassian__getJiraIssue
+# Only for moves the user approved on the board (actions.mjs pending); see SKILL.md step 5b.
+mcp__atlassian__getTransitionsForJiraIssue
+mcp__atlassian__transitionJiraIssue
+Bash(node ~/lifeos/apps/actions-board/bin/actions.mjs *)
+Bash(git -C ~/lifeos add *)
+Bash(git -C ~/lifeos commit *)
+Bash(git -C ~/lifeos status *)
+Bash(git -C ~/lifeos diff *)

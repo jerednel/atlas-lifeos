@@ -1,0 +1,10 @@
+services:
+  actions-board:
+    build: .
+    container_name: lifeos-actions-board
+    ports:
+      - "127.0.0.1:4747:4747" # local only
+    volumes:
+      # Mount the folder, not the file: saves swap the file in with a rename.
+      - ../../Actions:/data
+    restart: unless-stopped

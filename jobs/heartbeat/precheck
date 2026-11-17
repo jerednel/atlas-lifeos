@@ -1,0 +1,6 @@
+#!/bin/bash
+# Skip the tick (no Claude session) when the user has been away from the Mac for 45+ minutes:
+# nudges would just pile up unread. The first tick after they're back catches up on the window.
+[[ -n "${SKIP_PRECHECK:-}" ]] && exit 0   # make beat
+idle=$(ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF/1000000000); exit}')
+[[ "${idle:-0}" -lt 2700 ]]

@@ -1,0 +1,19 @@
+# Tools this job is meant to use (see jobs/run-job.sh). Passed to the agent as guidance; hard stops live in denied-tools.
+Read
+Glob
+Grep
+Edit
+Write
+ToolSearch
+Bash(~/lifeos/jobs/bin/sp-get.sh *)
+Bash(python3 -I ~/lifeos/jobs/screenpipe-meeting-export/export.py)
+Bash(git -C ~/lifeos add *)
+Bash(git -C ~/lifeos commit *)
+Bash(git -C ~/lifeos status *)
+Bash(git -C ~/lifeos diff *)
+# Creating new workstations and Meetings folders
+Bash(mkdir -p ~/lifeos/*)
+Bash(mkdir -p "~/lifeos/*)
+Bash(touch ~/lifeos/*)
+Bash(touch "~/lifeos/*)
+Bash(ls *)

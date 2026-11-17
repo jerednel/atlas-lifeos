@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Atlas · Actions</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%237c9cff' stroke-width='3'/><path d='M10 16.5l4 4 8-9' fill='none' stroke='%237c9cff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <div class="brand-name">Atlas</div>
+          <div class="brand-sub">Actions</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="nav-lists" aria-label="Lists"></nav>
+
+      <div class="nav-section">Projects</div>
+      <nav class="nav" id="nav-projects" aria-label="Projects"></nav>
+
+      <div class="nav-section">Filters</div>
+      <div class="filters" id="filters"></div>
+
+      <div class="sidebar-foot" id="sync-status"></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="heading">
+          <h1 id="view-title">Inbox</h1>
+          <p id="view-sub"></p>
+        </div>
+        <div class="toolbar">
+          <label class="search">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="M14 14l4 4"/></svg>
+            <input id="search" type="search" placeholder="Search actions" autocomplete="off" />
+            <kbd>/</kbd>
+          </label>
+          <button class="btn" id="tidy-btn" hidden title="Move old inbox items to Someday">Tidy old</button>
+          <button class="btn primary" id="process-btn" hidden>Process inbox</button>
+          <button class="btn icon" id="help-btn" title="Keyboard shortcuts (?)">?</button>
+        </div>
+      </header>
+
+      <form class="capture" id="capture">
+        <span class="capture-plus" aria-hidden="true">+</span>
+        <input id="capture-input" placeholder="Capture to Inbox… what's on your mind?" autocomplete="off" />
+        <kbd>C</kbd>
+      </form>
+
+      <section class="stats" id="stats"></section>
+      <section class="list" id="list" aria-live="polite"></section>
+    </main>
+
+    <aside class="detail" id="detail" aria-hidden="true"></aside>
+  </div>
+
+  <div class="overlay" id="process" hidden></div>
+  <div class="overlay" id="help" hidden>
+    <div class="modal help">
+      <h2>Keyboard</h2>
+      <dl>
+        <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>Move down / up</dd>
+        <dt><kbd>Enter</kbd></dt><dd>Open details</dd>
+        <dt><kbd>X</kbd></dt><dd>Done</dd>
+        <dt><kbd>N</kbd> <kbd>W</kbd> <kbd>V</kbd> <kbd>S</kbd> <kbd>R</kbd> <kbd>I</kbd></dt><dd>Move to Next, Waiting, In Review, Someday, Reference, Inbox</dd>
+        <dt><kbd>1</kbd>–<kbd>7</kbd></dt><dd>Switch list</dd>
+        <dt><kbd>C</kbd></dt><dd>Capture</dd>
+        <dt><kbd>/</kbd></dt><dd>Search</dd>
+        <dt><kbd>P</kbd></dt><dd>Process inbox</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Close</dd>
+      </dl>
+    </div>
+  </div>
+  <div class="overlay top" id="confirm" hidden></div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

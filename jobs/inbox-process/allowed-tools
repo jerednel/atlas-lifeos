@@ -1,0 +1,19 @@
+# Tools this job is meant to use (see jobs/run-job.sh). Passed to the agent as guidance; hard stops live in denied-tools.
+Read
+Glob
+Grep
+Edit
+Write
+Bash(textutil -convert txt -stdout *)
+Bash(mv ~/lifeos/00_Inbox/*)
+Bash(mkdir -p ~/lifeos/*)
+Bash(touch ~/lifeos/*)
+Bash(ls *)
+Bash(find ~/lifeos/00_Inbox *)
+Bash(git -C ~/lifeos add *)
+Bash(git -C ~/lifeos commit *)
+Bash(git -C ~/lifeos status *)
+Bash(git -C ~/lifeos diff *)
+# Quoted forms, for paths with spaces (e.g. "Inbox Archive", "<Name> Resources")
+Bash(mv "~/lifeos/00_Inbox/*)
+Bash(mkdir -p "~/lifeos/*)

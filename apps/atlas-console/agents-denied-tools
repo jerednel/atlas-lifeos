@@ -1,0 +1,17 @@
+# Hard stops for coding agents in the AGENTS tab (they run in auto mode). Lighter than
+# jobs/denied-tools.common because the user is driving these sessions: normal pushes and draft PRs
+# are their everyday Work flow, so they stay allowed. {LIFEOS} becomes the vault path.
+Bash(git push --force*)
+Bash(git push -f*)
+Bash(* git push --force*)
+Bash(* git push -f*)
+Bash(gh pr merge*)
+Bash(rm -rf *)
+# Jira and Confluence writes are NOT blocked here (the user's choice): agents follow the
+# propose-first rule in Work/AGENTS.md (show the exact change, apply only after their explicit yes).
+# Scheduled jobs keep the hard block in jobs/denied-tools.common.
+# Atlas's own rules and permissions
+Edit(/{LIFEOS}/SOUL.md)
+Edit(/{LIFEOS}/jobs/run-job.sh)
+Edit(/{LIFEOS}/jobs/denied-tools.common)
+Edit(/{LIFEOS}/apps/atlas-console/agents-denied-tools)

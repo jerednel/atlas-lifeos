@@ -1,0 +1,41 @@
+# Hard stops for every job (see run-job.sh). Jobs run in auto mode, so these deny rules are the
+# hard limits (SOUL.md): never push, never send anything, never write to Jira or Confluence, never
+# rewrite your own rules or permissions. Per-job denied-tools add to this list.
+# Edit(//abs/path) rules also block Write.
+Bash(git push*)
+Bash(git -C * push*)
+Bash(* git push*)
+Bash(gh pr create*)
+Bash(gh pr merge*)
+Bash(gh pr comment*)
+Bash(gh pr review*)
+Bash(gh pr edit*)
+Bash(gh pr close*)
+Bash(gh issue create*)
+Bash(gh issue comment*)
+Bash(gh issue edit*)
+Bash(gh issue close*)
+Bash(rm -rf *)
+# Jira and Confluence writes. transitionJiraIssue is denied per job, except actions-extract,
+# which moves cards only after the user approves them on the board.
+mcp__atlassian__createJiraIssue
+mcp__atlassian__editJiraIssue
+mcp__atlassian__addCommentToJiraIssue
+mcp__atlassian__addWorklogToJiraIssue
+mcp__atlassian__createIssueLink
+mcp__atlassian__createConfluencePage
+mcp__atlassian__updateConfluencePage
+mcp__atlassian__createConfluenceFooterComment
+mcp__atlassian__createConfluenceInlineComment
+mcp__atlassian__createCompassComponent
+mcp__atlassian__createCompassComponentRelationship
+mcp__atlassian__createCompassCustomFieldDefinition
+# Own rules and permissions
+Edit(/{LIFEOS}/SOUL.md)
+Edit(/{LIFEOS}/Makefile)
+Edit(/{LIFEOS}/jobs/run-job.sh)
+Edit(/{LIFEOS}/jobs/denied-tools.common)
+Edit(/{LIFEOS}/jobs/*/allowed-tools)
+Edit(/{LIFEOS}/jobs/*/denied-tools)
+Edit(/{LIFEOS}/jobs/*/SKILL.md)
+Edit(/{LIFEOS}/jobs/launchd/**)

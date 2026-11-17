@@ -1,0 +1,11 @@
+# Hard stops, added to jobs/denied-tools.common. The heartbeat must not rewrite its own rules,
+# its permissions, or other jobs. Edit(path) rules also block Write.
+Bash(git -C ~/lifeos push*)
+Edit(/{LIFEOS}/jobs/**)
+Edit(/{LIFEOS}/**/AGENTS.md)
+Edit(/{LIFEOS}/SOUL.md)
+Edit(/{LIFEOS}/HEARTBEAT.md)
+Edit(/{LIFEOS}/Makefile)
+Edit(/{LIFEOS}/Actions/actions.json)
+# Jira transitions are only for actions-extract (approved board moves).
+mcp__atlassian__transitionJiraIssue

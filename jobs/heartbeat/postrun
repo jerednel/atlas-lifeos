@@ -1,0 +1,11 @@
+#!/bin/bash
+# Hands the heartbeat's re-run requests to launchd. Runs from run-job.sh after the agent exits,
+# because the agent's own sandbox can't reach launchctl. Only scheduled lifeos jobs, never the heartbeat.
+REQ="$HOME/lifeos/Heartbeat/rerun-requests"
+[[ -s "$REQ" ]] || exit 0
+while read -r job; do
+  [[ "$job" =~ ^[a-z0-9-]+$ && "$job" != heartbeat ]] || continue
+  [[ -f "$HOME/Library/LaunchAgents/com.lifeos.$job.plist" ]] || continue
+  launchctl kickstart "gui/$(id -u)/com.lifeos.$job" && echo "$(date '+%F %R') re-ran $job" >> "$HOME/lifeos/Heartbeat/log.md"
+done < "$REQ"
+rm -f "$REQ"

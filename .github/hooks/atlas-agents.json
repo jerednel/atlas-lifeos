@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "hooks": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "timeoutSec": 5,
+        "bash": "[ -n \"$ATLAS_AGENT_ID\" ] || exit 0; curl -s -m 2 -o /dev/null -X POST -H 'content-type: application/json' --data-binary @- \"http://127.0.0.1:${ATLAS_PORT:-4748}/api/agents/hook?id=$ATLAS_AGENT_ID&event=session\" || true"
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "type": "command",
+        "timeoutSec": 5,
+        "bash": "[ -n \"$ATLAS_AGENT_ID\" ] || exit 0; curl -s -m 2 -o /dev/null -X POST -H 'content-type: application/json' --data-binary @- \"http://127.0.0.1:${ATLAS_PORT:-4748}/api/agents/hook?id=$ATLAS_AGENT_ID&event=prompt\" || true"
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "timeoutSec": 5,
+        "bash": "[ -n \"$ATLAS_AGENT_ID\" ] || exit 0; curl -s -m 2 -o /dev/null -X POST -H 'content-type: application/json' --data-binary @- \"http://127.0.0.1:${ATLAS_PORT:-4748}/api/agents/hook?id=$ATLAS_AGENT_ID&event=stop\" || true"
+      }
+    ],
+    "Notification": [
+      {
+        "type": "command",
+        "timeoutSec": 5,
+        "bash": "[ -n \"$ATLAS_AGENT_ID\" ] || exit 0; curl -s -m 2 -o /dev/null -X POST -H 'content-type: application/json' --data-binary @- \"http://127.0.0.1:${ATLAS_PORT:-4748}/api/agents/hook?id=$ATLAS_AGENT_ID&event=notify\" || true"
+      }
+    ]
+  }
+}

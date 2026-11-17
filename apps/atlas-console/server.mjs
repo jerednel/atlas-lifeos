@@ -1,0 +1,168 @@
+// Atlas console: a local, Pip-Boy style front end for Atlas.
+//   GET  /api/state        feed, job health, chat transcript, short-term memory
+//   GET  /api/events       server-sent events: feed updates and live chat
+//   POST /api/chat         { text }  send a message (or "/new" to close the thread)
+//   POST /api/interrupt    stop the current answer
+//   POST /api/warm         start the chat process early (sent when typing starts)
+//   POST /api/permission   { id, answer: "allow" | "always" | "deny" }
+//   GET  /api/notes?date=  a daily note (Daily/YYYY-MM-DD.md); PUT { date, text, baseMtime } saves it
+//   GET  /api/notes/list   dates that have a note
+//   GET  /api/today        the TODAY panel; POST /api/today/act { id, op } triages; POST /api/today/shutdown { top3 }
+//   POST /api/today/agent  { id } sends a board action to a new context agent (or returns the one already on it)
+//   GET  /api/agents       coding agents, repos, engines; POST /api/agents { task, repo, engine } starts one (new worktree + claude or copilot)
+//   POST /api/agents/{stop,merge,remove,focus} { id }; POST /api/agents/update { id, title?, pinned?, archived? }; GET /api/agents/diff?id=; POST /api/agents/hook (Claude Code hooks)
+//   WS   /api/agents/term?id=   the agent's terminal (opening a stopped agent resumes it)
+//   GET  /vendor/...       the editor's and terminal's ES modules, straight from node_modules
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { scanFeed, jobHealth, watchFeed } from "./lib/feed.mjs";
+import { buildShortTerm, actionStats } from "./lib/memory.mjs";
+import { send, newThread, interrupt, answerPermission, chatState, onChatEvent, warm, postNudge } from "./lib/chat.mjs";
+import { LIFEOS, STATE, today, readJson, writeJson } from "./lib/paths.mjs";
+import { readNote, saveNote, listNotes, flushCommits } from "./lib/notes.mjs";
+import { todayView, triage, shutdown, sendToAgent } from "./lib/today.mjs";
+import { WebSocketServer } from "ws";
+import { ENGINES, initAgents, listAgents, listRepos, createAgent, attach, stopAgent, stopAll, hook, diff, merge, removeAgent, setFocus, updateAgent } from "./lib/agents.mjs";
+
+const PORT = Number(process.env.PORT || 4748);
+const PUBLIC = path.join(import.meta.dirname, "public");
+const TYPES = { ".html": "text/html", ".css": "text/css", ".map": "application/json", ".js": "text/javascript", ".mjs": "text/javascript", ".svg": "image/svg+xml" };
+const MODULES = path.join(import.meta.dirname, "node_modules");
+const VENDOR = /^\/vendor\/(@codemirror|@lezer|@marijn|style-mod|w3c-keyname|crelt|@xterm)\//; // only the editor's and terminal's packages
+const clients = new Set();
+
+let feed = scanFeed();
+
+function broadcast(event, data) {
+  const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of clients) res.write(line);
+}
+
+onChatEvent(broadcast);
+initAgents({ broadcast, postNudge: (text, source, extra) => postNudge(text, source, extra).catch((err) => console.error(`agent nudge failed: ${err.message}`)) });
+
+// Heartbeat reports become nudges in COMMS. The seen-list survives restarts; on the very first
+// run everything already on disk counts as seen, so old reports don't flood the thread.
+const SEEN_FILE = path.join(STATE, "nudges-seen.json");
+const isNudge = (e) => e.job === "heartbeat" && ["ok", "alert"].includes(e.status);
+let seen = new Set(readJson(SEEN_FILE, null) ?? feed.filter(isNudge).map((e) => e.id));
+writeJson(SEEN_FILE, [...seen]);
+function postNewNudges() {
+  const fresh = feed.filter((e) => isNudge(e) && !seen.has(e.id)).reverse(); // oldest first
+  for (const e of fresh) {
+    seen.add(e.id);
+    postNudge(e.text, e.id).catch((err) => console.error(`nudge failed: ${err.message}`));
+  }
+  if (fresh.length) writeJson(SEEN_FILE, [...seen].slice(-500));
+}
+
+watchFeed(() => {
+  const next = scanFeed();
+  if (JSON.stringify(next) === JSON.stringify(feed)) return;
+  feed = next;
+  broadcast("feed", { feed, jobs: jobHealth(feed), actions: actionStats() });
+  postNewNudges();
+});
+
+function json(res, status, body) {
+  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
+async function body(req) {
+  let raw = "";
+  for await (const chunk of req) raw += chunk;
+  return raw ? JSON.parse(raw) : {};
+}
+
+function serveStatic(req, res) {
+  const urlPath = decodeURIComponent(req.url.split("?")[0]);
+  const [root, rel] = VENDOR.test(urlPath)
+    ? [MODULES, urlPath.slice("/vendor/".length)]
+    : [PUBLIC, urlPath === "/" ? "index.html" : urlPath.slice(1)];
+  const file = path.join(root, rel);
+  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return json(res, 404, { error: "not found" });
+  res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
+  fs.createReadStream(file).pipe(res);
+}
+
+const routes = {
+  "GET /api/state": () => ({
+    feed, jobs: jobHealth(feed), actions: actionStats(), chat: chatState(), memory: buildShortTerm().text, lifeos: LIFEOS,
+  }),
+  "GET /api/memory": () => ({ memory: buildShortTerm().text }),
+  "POST /api/chat": async (req) => {
+    const { text = "" } = await body(req);
+    const msg = text.trim();
+    if (!msg) return { ok: false };
+    if (msg === "/new") newThread();
+    else send(msg).catch((err) => broadcast("chat:status", { text: err.message })); // streams over SSE
+    return { ok: true };
+  },
+  "POST /api/interrupt": async () => ({ ok: await interrupt() }),
+  "POST /api/warm": () => { warm(); return { ok: true }; }, // the UI calls this as the user starts typing
+  "GET /api/notes": (req) => readNote(new URL(req.url, "http://x").searchParams.get("date") || today()),
+  "PUT /api/notes": async (req) => {
+    const { date, text = "", baseMtime } = await body(req);
+    return saveNote(date, text, baseMtime);
+  },
+  "GET /api/notes/list": () => ({ dates: listNotes(), today: today() }),
+  "GET /api/today": () => todayView(),
+  "POST /api/today/act": async (req) => {
+    const r = triage(await body(req));
+    broadcast("today", {}); // other open windows refresh
+    broadcast("feed", { feed, jobs: jobHealth(feed), actions: actionStats() });
+    return r;
+  },
+  "POST /api/today/shutdown": async (req) => shutdown(await body(req)),
+  "POST /api/today/agent": async (req) => sendToAgent(await body(req)), // { id } board action -> context agent
+  "GET /api/agents": () => ({ agents: listAgents(), repos: listRepos().map((r) => r.name), engines: ENGINES }),
+  "POST /api/agents": async (req) => createAgent(await body(req)),
+  "POST /api/agents/stop": async (req) => stopAgent((await body(req)).id),
+  "POST /api/agents/merge": async (req) => merge((await body(req)).id),
+  "POST /api/agents/remove": async (req) => { const { id, force } = await body(req); return removeAgent(id, { force }); },
+  "POST /api/agents/update": async (req) => updateAgent(await body(req)), // { id, title?, pinned?, archived? }
+  "POST /api/agents/focus": async (req) => { setFocus((await body(req)).id); return { ok: true }; },
+  "GET /api/agents/diff": (req) => diff(new URL(req.url, "http://x").searchParams.get("id")),
+  "POST /api/agents/hook": async (req) => {
+    const q = new URL(req.url, "http://x").searchParams;
+    return hook(q.get("id"), q.get("event"), await body(req).catch(() => ({})));
+  },
+  "POST /api/permission": async (req) => {
+    const { id, answer } = await body(req);
+    return { ok: answerPermission(id, answer) };
+  },
+};
+
+const server = http.createServer(async (req, res) => {
+  const route = `${req.method} ${req.url.split("?")[0]}`;
+  if (route === "GET /api/events") {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+    res.write(": hello\n\n");
+    clients.add(res);
+    req.on("close", () => clients.delete(res));
+    return;
+  }
+  if (!routes[route]) return serveStatic(req, res);
+  try { json(res, 200, await routes[route](req)); }
+  catch (err) { json(res, err.status || 500, { error: err.message, ...(err.unmerged ? { unmerged: true } : {}) }); }
+});
+
+// Agent terminals ride a WebSocket (keystrokes in, screen out); everything else stays HTTP + SSE.
+const wss = new WebSocketServer({ noServer: true });
+server.on("upgrade", (req, socket, head) => {
+  const url = new URL(req.url, "http://x");
+  if (url.pathname !== "/api/agents/term") return socket.destroy();
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    try { attach(url.searchParams.get("id"), ws); }
+    catch (err) { ws.send(`\r\n\x1b[33m${err.message}\x1b[0m\r\n`); ws.close(1011, "failed"); }
+  });
+});
+server.listen(PORT, "127.0.0.1", () => console.log(`Atlas console on http://localhost:${PORT} (lifeos: ${LIFEOS})`));
+
+setInterval(() => broadcast("ping", Date.now()), 25000); // keeps the SSE stream open through idle proxies
+
+// Atlas.app stops the server with SIGTERM on quit: commit any note edits still waiting first,
+// and hang up the agents (their sessions resume when reopened).
+for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => { flushCommits(); stopAll(); process.exit(0); });

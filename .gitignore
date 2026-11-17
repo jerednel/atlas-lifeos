@@ -1,0 +1,26 @@
+# macOS / Obsidian per-device state
+.DS_Store
+.obsidian/workspace*.json
+.obsidian/cache
+.trash/
+
+# Large data and media (client data stays out of history)
+*.csv
+*.pkl
+*.parquet
+*.xlsx
+*.mp4
+*.mov
+*.zip
+
+# Actions board: job staging files and write locks
+Actions/.staging/
+Actions/*.lock
+Actions/*.tmp
+
+# Heartbeat: state, briefs and tick log (local, changes every 30 min)
+/Heartbeat/
+
+# Atlas console dependencies
+apps/atlas-console/node_modules/
+apps/atlas-console/macos/build/

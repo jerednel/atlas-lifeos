@@ -1,0 +1,20 @@
+# Tools the heartbeat is meant to use (see jobs/run-job.sh). Passed to the agent as guidance; hard stops live in denied-tools.
+Read
+Glob
+Grep
+Edit
+Write
+ToolSearch
+mcp__atlassian__searchJiraIssuesUsingJql
+mcp__atlassian__getJiraIssue
+Bash(~/lifeos/jobs/bin/sp-get.sh *)
+Bash(node ~/lifeos/apps/actions-board/bin/actions.mjs *)
+Bash(date *)
+Bash(date)
+Bash(ls *)
+Bash(mkdir -p ~/lifeos/*)
+Bash(mkdir -p /tmp/lifeos-heartbeat*)
+Bash(git -C ~/lifeos add *)
+Bash(git -C ~/lifeos commit *)
+Bash(git -C ~/lifeos status *)
+Bash(git -C ~/lifeos diff *)

@@ -1,0 +1,3 @@
+#!/bin/bash
+# Exit 0 only if the inbox has something to file, so empty runs skip Claude entirely.
+find "$HOME/lifeos/00_Inbox" -type f ! -name '.*' -print -quit | grep -q .
