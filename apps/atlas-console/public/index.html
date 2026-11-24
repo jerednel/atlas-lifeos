@@ -46,6 +46,7 @@
         <div class="brand"><span class="logo">ATLAS</span><span class="ver">LIFEOS TERMINAL</span></div>
         <nav id="tabs">
           <button data-tab="comms" class="on">COMMS</button>
+          <button data-tab="focus">FOCUS</button>
           <button data-tab="notes">NOTES</button>
           <button data-tab="feed">FEED <b id="feed-badge"></b></button>
           <button data-tab="sys">SYS</button>
@@ -58,13 +59,24 @@
       <main>
         <section class="panel" id="panel">
           <div class="tab on" id="tab-comms">
-            <div id="transcript"></div>
-            <div id="permissions"></div>
-            <form id="composer" autocomplete="off">
-              <span class="prompt">&gt;</span>
-              <textarea id="input" rows="1" placeholder="Ask Atlas anything. /new starts a fresh thread." spellcheck="false"></textarea>
-              <button type="submit" id="send">SEND</button>
-            </form>
+            <div class="comms-body">
+              <div class="comms-chat">
+                <div id="transcript"></div>
+                <div id="permissions"></div>
+                <form id="composer" autocomplete="off">
+                  <span class="prompt">&gt;</span>
+                  <textarea id="input" rows="1" placeholder="Ask Atlas anything. /new starts a fresh thread." spellcheck="false"></textarea>
+                  <button type="submit" id="send">SEND</button>
+                </form>
+              </div>
+              <section id="worklog" aria-label="Work log"></section>
+            </div>
+          </div>
+          <div class="tab" id="tab-focus">
+            <div class="focus-body">
+              <section id="focus-main" aria-label="Focus stack"></section>
+              <section id="focus-side" aria-label="Today's meetings and open asks"></section>
+            </div>
           </div>
           <div class="tab" id="tab-notes">
             <div class="toolbar">
@@ -142,6 +154,9 @@
   <script src="globe.js"></script>
   <script src="app.js"></script>
   <script src="today.js"></script>
+  <script src="worklog.js"></script>
+  <script src="focus.js"></script>
+  <script src="split.js"></script>
   <script type="module" src="notes.js"></script>
   <script type="module" src="agents.js"></script>
 </body>

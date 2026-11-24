@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// Decides whether a copilot pass is worth a Claude session, with no model call. The launchd
+// schedule fires every 10 min; this lets a run through only at a checkpoint and writes the reason to
+// ~/.local/state/lifeos/copilot/trigger for SKILL.md:
+//   plan                  first pass of the day (Copilot/focus.json not planned today)
+//   after-meeting: <t>    a meeting ended since the last run: one Screenpipe recorded (its real end),
+//                         or one on today's calendar whose scheduled end passed
+//   4pm                   once a day after 16:00
+//   drift: <thread>       the top thread is due within 2 days, the user was active 45+ of the last
+//                         60 min, and none of its `match` keywords showed in their windows (90 min apart)
+// Nothing fires while Screenpipe shows a meeting in progress (overruns, back-to-back blocks): the
+// first check after it ends picks up every meeting that ended since the last run, in one pass.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+const HOME = os.homedir();
+const LIFEOS = process.env.LIFEOS || path.join(HOME, "lifeos");
+const DIR = path.join(HOME, ".local/state/lifeos/copilot");
+const STATE = path.join(DIR, "precheck.json");
+const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
+const day = (d) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+fs.mkdirSync(DIR, { recursive: true });
+const now = new Date(), today = day(now), nowMin = now.getHours() * 60 + now.getMinutes();
+const state = read(STATE, {});
+const fire = (trigger) => {
+  fs.writeFileSync(path.join(DIR, "trigger"), trigger + "\n");
+  fs.writeFileSync(STATE, JSON.stringify({ ...state, last_run: now.toISOString() }, null, 2));
+  process.exit(0);
+};
+
+if (process.env.SKIP_PRECHECK) fire("manual");
+
+// Away from the Mac 45+ min: nobody to direct. The next pass after they're back catches up.
+try {
+  const io = execFileSync("ioreg", ["-c", "IOHIDSystem"], { encoding: "utf8" });
+  const idle = Number(io.match(/HIDIdleTime" = (\d+)/)?.[1] || 0) / 1e9;
+  if (idle >= 2700) process.exit(1);
+} catch { /* can't tell; carry on */ }
+
+const focus = read(path.join(LIFEOS, "Copilot/focus.json"), {});
+const sp = (apiPath, name) => {
+  const out = path.join(os.tmpdir(), `lifeos-copilot-${name}.json`);
+  execFileSync(path.join(LIFEOS, "jobs/bin/sp-get.sh"), [apiPath, out], { stdio: "ignore", timeout: 60000 });
+  return read(out, null);
+};
+const at = (hhmm) => { const d = new Date(now); d.setHours(...hhmm.split(":").map(Number), 0, 0); return d; };
+
+// Today's recorded meetings. A record still open after 3 hours is a stuck detection, not a meeting.
+let recorded = null;
+try {
+  const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
+  recorded = sp(`/meetings?start_time=${midnight.toISOString().replace(/\.\d+Z$/, "Z")}&end_time=now&limit=50`, "meetings");
+} catch { /* Screenpipe down: fall back to the calendar alone */ }
+const live = Array.isArray(recorded) && recorded.some((m) => !m.meeting_end && now - new Date(m.meeting_start) < 3 * 3600000);
+const calendar = focus.planned_on === today ? focus.meetings || [] : [];
+const inMeeting = live || (!Array.isArray(recorded) && calendar.some((m) => m.start && m.end && at(m.start) <= now && now < at(m.end)));
+if (inMeeting) process.exit(1);
+
+if (focus.planned_on !== today) fire("plan");
+
+const since = state.last_run ? new Date(state.last_run) : new Date(0);
+const ended = [
+  ...(Array.isArray(recorded) ? recorded : [])
+    .filter((m) => m.meeting_end && new Date(m.meeting_end) > since && new Date(m.meeting_end) - new Date(m.meeting_start) >= 5 * 60000)
+    .map((m) => (m.title && m.title !== "None" ? m.title : `${m.meeting_app || "call"} ${m.meeting_start.slice(11, 16)}`)),
+  ...calendar.filter((m) => m.end && at(m.end) <= now && at(m.end) > since).map((m) => m.title),
+];
+if (ended.length) fire(`after-meeting: ${[...new Set(ended)].join("; ")}`);
+
+if (nowMin >= 16 * 60 && state.four_on !== today) {
+  state.four_on = today;
+  fire("4pm");
+}
+
+// Drift: at most every 90 min.
+const top = (focus.threads || []).find((t) => t.id === focus.now?.thread) || (focus.threads || [])[0];
+const soon = new Date(now); soon.setDate(soon.getDate() + 2);
+const recent = state.drift_at && now - new Date(state.drift_at) < 90 * 60000;
+if (!recent && top?.deadline && top.deadline <= day(soon) && top.match?.length && top.status !== "done" && top.status !== "waiting") {
+  try {
+    const start = new Date(now - 60 * 60000).toISOString().replace(/\.\d+Z$/, "Z");
+    const a = sp(`/activity-summary?start_time=${start}&end_time=now`, "activity") || {};
+    const seen = JSON.stringify([a.windows, a.edited_files, a.apps]).toLowerCase();
+    if ((a.total_active_minutes || 0) >= 45 && !top.match.some((k) => seen.includes(String(k).toLowerCase()))) {
+      state.drift_at = now.toISOString();
+      fire(`drift: ${top.title}`);
+    }
+  } catch { /* Screenpipe down: no drift check this time */ }
+}
+process.exit(1);

@@ -1,0 +1,6 @@
+#!/bin/bash
+# Skip the run (no Claude session) when the Mac has been idle for an hour or more: nothing new to
+# log. The first run after the user is back covers the whole gap.
+[[ -n "${SKIP_PRECHECK:-}" ]] && exit 0
+idle=$(ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF/1000000000); exit}')
+[[ "${idle:-0}" -lt 3600 ]]

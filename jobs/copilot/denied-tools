@@ -1,0 +1,9 @@
+# Copilot hard stops on top of jobs/denied-tools.common: no Jira transitions, and it can't rewrite
+# the user's overrides, their workflows, or any rules file.
+mcp__atlassian__transitionJiraIssue
+Edit(/{LIFEOS}/Copilot/overrides.json)
+Edit(/{LIFEOS}/Copilot/WORKFLOWS.md)
+Edit(/{LIFEOS}/Copilot/AGENTS.md)
+Edit(/{LIFEOS}/HEARTBEAT.md)
+Edit(/{LIFEOS}/AGENTS.md)
+Edit(/{LIFEOS}/*/AGENTS.md)

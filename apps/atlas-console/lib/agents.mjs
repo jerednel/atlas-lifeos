@@ -31,7 +31,7 @@ export const ENGINES = { claude: "Claude Code", copilot: "Copilot" };
 // [{ id, slug, task, repo, repoPath, worktree?, branch?, base?, action?, created, status, idleSince?,
 //    title? (the user's name for it), pinned?, archived?, engine? ("claude" default | "copilot"),
 //    copilotSession? (Copilot picks its own session id; its SessionStart hook reports it) }]
-// worktree is absent for context agents (from TODAY): they start in lifeos and cut one only if needed.
+// worktree is absent for context agents (from TODAY or FOCUS): they start in lifeos and cut one only if needed.
 let agents = readJson(FILE, []);
 const live = new Map();                   // id -> { term, buf, sockets:Set }
 let emit = () => {};                      // (event, data) broadcast, set by the server
@@ -46,6 +46,7 @@ const view = (a) => ({ ...a, live: live.has(a.id) });
 export function initAgents({ broadcast, postNudge }) { emit = broadcast; nudge = postNudge; }
 export const listAgents = () => agents.map(view);
 export const agentForAction = (actionId) => agents.find((a) => a.action === actionId)?.id || null;
+export const agentForThread = (threadId) => agents.find((a) => a.thread === threadId)?.id || null;
 export function setFocus(id) { focused = id || null; }
 
 function changed(a, patch) {
@@ -133,7 +134,56 @@ function contextPrompt(x) {
     `topic, the source meeting, and Screenpipe, Fellow or Confluence if you need more (follow "Finding Facts" in AGENTS.md). ` +
     `Then tell them briefly what you found, cite where it came from, recommend the next step (a draft, an analysis or a code ` +
     `change) and wait for them. Don't send anything to anyone, change the board, or write to Jira. If it turns into code, ` +
-    `cut a worktree at ~/git/<repo>.worktrees/<slug> on branch agents/<slug> and work there.\n\n${facts}`;
+    `cut a worktree at ~/git/<repo>.worktrees/<slug> on branch agents/<slug> and work there.\n\n${WHERE_TO_LOOK}\n\n${facts}`;
+}
+
+// Where the user's information lives, so an agent sent from TODAY or FOCUS goes to the right place for
+// fuller context instead of guessing. Mirrors "Finding Facts" in AGENTS.md plus the tools jobs use.
+// Edit it to match your own sources (drop the search connector line if you don't have one).
+const WHERE_TO_LOOK = `Where to look for fuller context (try them in this order, and cite what you use):
+- lifeos (local, start here): Copilot/focus.json (the thread, its trail and sources), the workstation's MEMORY.md and AGENTS.md, Wiki/index.md, Wiki/topics/, Wiki/people.md (who someone is), Wiki/glossary.md (terms, tables, systems), <Workstation>/Meetings/YYYY-MM.md (filed meeting notes), Actions/actions.json (the board), Worklog/YYYY-MM-DD.md (what the user worked on), and grep -rni across lifeos for names, ticket keys and dates. Job logs say what was filed and from where: Copilot/log.md, jobs/comms-ingest/log.md, jobs/screenpipe-ingest/log.md.
+- Meetings: "meeting id N" means 01_Reference/Meetings/meeting-N.md (the verbatim Screenpipe summary). For the raw transcript or what was on screen, use Screenpipe: jobs/bin/sp-get.sh '/meetings/N' <out.json> (read-only REST; never fetch or print the token), or '/search?q=<term>&start_time=<ISO>&limit=20' for screen text and audio.
+- Email and chat: Screenpipe has what was on screen ('/search?app_name=Microsoft%20Outlook' or 'app_name=MSTeams'). If your company has a search connector (for example Glean: load mcp__glean__search with ToolSearch, search with app "outlook" or "microsoftteams" and sort_by_recency, then mcp__glean__read_document for the whole thread), it is the full record; use it first.
+- Jira and Confluence: the atlassian MCP tools if connected (load with ToolSearch). Reading is fine; writes follow the propose-first rule in the workstation's AGENTS.md.
+- Code: ~/git/<repo> (read its AGENTS.md or CLAUDE.md first), GitHub through gh for PRs and reviews.
+If sources disagree, say so rather than picking one.`;
+
+// FOCUS's SEND TO AGENT: a copilot thread (an outcome, not a single step) goes to an agent that
+// works it as far as it can on its own, then hands back what only the user can do.
+export function createThreadAgent(thread, engine = "claude") {
+  const existing = agents.find((x) => x.thread === thread.id);
+  if (existing) return view(existing);
+  const a = {
+    id: crypto.randomUUID(), slug: slugify(thread.title), task: thread.title, repo: "lifeos", repoPath: LIFEOS,
+    thread: thread.id, engine: ENGINES[engine] ? engine : "claude", created: new Date().toISOString(), status: "starting",
+  };
+  return launch(a, threadPrompt(thread));
+}
+
+function threadPrompt(t) {
+  const facts = [
+    `Thread: ${t.title} (id ${t.id}${t.workstream ? `, ${t.workstream}` : ""})`,
+    `Status: ${t.status || "?"}, about ${t.progress ?? 0}% done${t.deadline ? `, due ${t.deadline}${t.deadline_src ? ` (${t.deadline_src})` : ""}` : ""}`,
+    t.for && `For: ${t.for}${t.promise ? " (the user promised this)" : ""}`,
+    t.next && `Copilot's next action: ${t.next}`,
+    t.why && `Why it's ranked here: ${t.why}`,
+    t.jira?.length && `Jira: ${t.jira.join(", ")}`,
+    t.actions?.length && `Board actions: ${t.actions.join(", ")}`,
+    t.sources?.length && `Sources: ${t.sources.join("; ")}`,
+    t.trail?.length && `Progress so far:\n${t.trail.map((x) => `- ${x.date}: ${x.note}`).join("\n")}`,
+  ].filter(Boolean).join("\n");
+  return `The user sent you this work thread from the FOCUS tab in the Atlas console. Do what you can to move it to completion.\n\n` +
+    `1. Get oriented: this thread in Copilot/focus.json, then follow each source below to its full context using the map ` +
+    `under "Where to look", and read Copilot/WORKFLOWS.md for how the user does this kind of work.\n` +
+    `2. Do the work, as far as you can take it on your own: run the analysis or query, write the code (in a worktree at ` +
+    `~/git/<repo>.worktrees/<slug> on branch agents/<slug>, tied to its ticket, with tests where the repo has them), ` +
+    `draft the email or chat reply in their voice, prepare the deck section or doc. Don't stop to ask about steps you can do; ` +
+    `make sensible calls and say what you assumed.\n` +
+    `3. Stop before anything that leaves their hands: never send a message, merge, or approve. Jira writes follow the ` +
+    `propose-first rule in the workstation's AGENTS.md. Pushing a branch or opening a draft PR is fine if the work is ready for review.\n` +
+    `4. Report briefly: what you did (with paths, branches, links), what's left that only the user can do (send, decide, review), ` +
+    `and how much closer the thread is. Don't edit Copilot/ files; the copilot picks up your progress on its next pass.\n\n` +
+    `${WHERE_TO_LOOK}\n\n${facts}`;
 }
 
 function firstPrompt(a) {
@@ -145,7 +195,8 @@ function firstPrompt(a) {
 
 /* ---------------- The terminal ---------------- */
 
-function denied() {
+// Also used by the COMMS chat (lib/chat.mjs), which runs in auto mode with the same hard stops.
+export function denied() {
   try {
     return fs.readFileSync(path.join(import.meta.dirname, "..", "agents-denied-tools"), "utf8").split("\n")
       .map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => l.replaceAll("{LIFEOS}", LIFEOS));

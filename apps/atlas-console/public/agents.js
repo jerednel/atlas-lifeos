@@ -57,7 +57,7 @@ function rowHTML(a) {
     : `<span class="nm">${a.pinned ? "★ " : ""}${esc(name(a))}</span>`;
   return `<div class="ag ${a.id === A.sel ? "on" : ""} st-${a.status} ${a.archived ? "archived" : ""}" data-id="${a.id}" role="button" tabindex="-1">
     <span class="g">${g}</span>${nm}
-    <span class="sub"><b class="eng eng-${a.engine || "claude"}">${a.engine === "copilot" ? "GH" : "CC"}</b> ${a.action ? "today" : esc(a.repo)} · ${a.archived ? "ARCHIVED" : word}${a.merged ? " · MERGED" : ""}</span>
+    <span class="sub"><b class="eng eng-${a.engine || "claude"}">${a.engine === "copilot" ? "GH" : "CC"}</b> ${a.thread ? "focus" : a.action ? "today" : esc(a.repo)} · ${a.archived ? "ARCHIVED" : word}${a.merged ? " · MERGED" : ""}</span>
     <span class="ag-acts">
       ${a.archived ? "" : `<button data-row="pin" title="${a.pinned ? "Unpin" : "Pin to top"}">${a.pinned ? "☆" : "★"}</button>`}
       <button data-row="rename" title="Rename">✎</button>
@@ -85,7 +85,7 @@ function renderList() {
 function renderHead() {
   const a = A.agents.find((x) => x.id === A.sel);
   $("#agent-head").innerHTML = a ? `
-    <div class="ah-title"><b>${esc(name(a))}</b><span>${a.worktree ? `${esc(a.branch)} · ${esc(a.worktree.replace(/^\/Users\/[^/]+/, "~"))}` : `from TODAY · ${esc(a.action || "")} · in lifeos, no worktree yet`}</span></div>
+    <div class="ah-title"><b>${esc(name(a))}</b><span>${a.worktree ? `${esc(a.branch)} · ${esc(a.worktree.replace(/^\/Users\/[^/]+/, "~"))}` : `from ${a.thread ? "FOCUS" : "TODAY"} · ${esc(a.thread || a.action || "")} · in lifeos, no worktree yet`}</span></div>
     <div class="ah-acts">
       ${a.worktree ? `<button data-act="diff">DIFF</button>
       <button data-act="merge" title="Merge ${esc(a.branch)} into the main checkout's current branch. Local only, never pushed.">MERGE</button>` : ""}
@@ -136,7 +136,9 @@ function select(id, { focus = true, resume = false } = {}) {
   const idle = $("#agent-idle");
   if (!a) { idle.hidden = false; idle.innerHTML = `<div>NO AGENT SELECTED</div>`; return; }
   const t = A.terms.get(a.id);
-  if (!a.live && !resume && !t) {
+  // An archived agent never reconnects on its own: opening its socket would un-archive it.
+  const parked = !a.live || a.archived;
+  if (parked && !resume && !t) {
     idle.hidden = false;
     idle.innerHTML = `<div>${esc(name(a))} IS ${a.archived ? "ARCHIVED" : "STOPPED"}</div><div class="sub">${esc(a.task.slice(0, 200))}</div>
       ${a.last ? `<div class="sub">Last reply: ${esc(a.last.slice(0, 300))}</div>` : ""}
@@ -146,7 +148,7 @@ function select(id, { focus = true, resume = false } = {}) {
   idle.hidden = true;
   const term = termFor(a);
   term.host.hidden = false;
-  if (!term.ws && (resume || a.live)) connect(a.id, term);
+  if (!term.ws && (resume || !parked)) connect(a.id, term);
   requestAnimationFrame(() => { sendSize(term); if (focus) term.term.focus(); });
 }
 

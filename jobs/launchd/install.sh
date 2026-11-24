@@ -4,30 +4,33 @@
 # launchd runs a missed time once when the Mac wakes; you must be logged in (screen can be locked).
 set -euo pipefail
 
-# job-id  days (weekdays | daily)  hours (comma-separated)  minute
+# job-id  days (weekdays | daily)  hours (comma-separated)  minutes (comma-separated)
 SCHEDULE="
 inbox-process        weekdays  8,10,12,14,16,18     30
 screenpipe-ingest    daily     8,10,12,14,16,18,20  0
 actions-extract      weekdays  19                   0
+worklog              daily     8,9,10,11,12,13,14,15,16,17,18,19,20,21,22  45
+comms-ingest         weekdays  9,11,13,15,17,19     15
+copilot              weekdays  8,9,10,11,12,13,14,15,16,17,18  5,15,25,35,45,55
 "
 
 AGENTS="$HOME/Library/LaunchAgents"
 LOGS="$HOME/.local/state/lifeos/logs"
 mkdir -p "$LOGS"
 
-plist() {  # job days hours minute
-  local slots="" d h
-  if [[ "$2" == daily ]]; then
-    for h in ${3//,/ }; do
-      slots+="<dict><key>Hour</key><integer>$h</integer><key>Minute</key><integer>$4</integer></dict>"
+plist() {  # job days hours minutes
+  local slots="" d h m
+  for h in ${3//,/ }; do
+    for m in ${4//,/ }; do
+      if [[ "$2" == daily ]]; then
+        slots+="<dict><key>Hour</key><integer>$h</integer><key>Minute</key><integer>$m</integer></dict>"
+      else
+        for d in 1 2 3 4 5; do
+          slots+="<dict><key>Weekday</key><integer>$d</integer><key>Hour</key><integer>$h</integer><key>Minute</key><integer>$m</integer></dict>"
+        done
+      fi
     done
-  else
-    for d in 1 2 3 4 5; do
-      for h in ${3//,/ }; do
-        slots+="<dict><key>Weekday</key><integer>$d</integer><key>Hour</key><integer>$h</integer><key>Minute</key><integer>$4</integer></dict>"
-      done
-    done
-  fi
+  done
   cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -64,5 +67,5 @@ echo "$SCHEDULE" | while read -r job days hour minute; do
   plist "$job" "$days" "$hour" "$minute" > "$f"
   plutil -lint -s "$f"
   launchctl bootstrap "gui/$(id -u)" "$f"
-  echo "scheduled $job $days at :$(printf %02d "$minute") past $hour"
+  echo "scheduled $job $days at :$minute past $hour"
 done

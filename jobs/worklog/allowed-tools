@@ -1,0 +1,11 @@
+# Tools this job is meant to use (see jobs/run-job.sh). Passed to the agent as guidance; hard stops live in denied-tools.
+Read
+Glob
+Grep
+Edit
+Write
+Bash(~/lifeos/jobs/bin/sp-get.sh *)
+Bash(mkdir -p ~/lifeos/Worklog)
+Bash(git -C ~/lifeos add Worklog)
+Bash(git -C ~/lifeos commit *)
+Bash(date *)

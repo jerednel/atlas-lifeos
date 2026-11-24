@@ -1,0 +1,23 @@
+# Tools the copilot is meant to use (see jobs/run-job.sh). Passed to the agent as guidance; hard stops live in denied-tools.
+Read
+Glob
+Grep
+Edit
+Write
+ToolSearch
+# Optional: your company's search connector, if you have one (Glean shown). Remove if you don't.
+mcp__glean__search
+mcp__glean__chat
+mcp__glean__read_document
+mcp__atlassian__searchJiraIssuesUsingJql
+mcp__atlassian__getJiraIssue
+Bash(~/lifeos/jobs/bin/sp-get.sh *)
+Bash(node ~/lifeos/apps/actions-board/bin/actions.mjs *)
+Bash(date *)
+Bash(date)
+Bash(ls *)
+Bash(mkdir -p /tmp/lifeos-copilot*)
+Bash(mkdir -p ~/lifeos/Actions/.staging*)
+Bash(git -C ~/lifeos add *)
+Bash(git -C ~/lifeos commit *)
+Bash(git -C ~/lifeos status *)

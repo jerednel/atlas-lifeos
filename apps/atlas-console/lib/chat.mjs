@@ -1,11 +1,12 @@
 // The console chat: one Claude Code session per day, run in ~/lifeos through the Agent SDK so
-// AGENTS.md, SOUL.md and USER.md load. Tool calls that need permission come to the UI as prompts.
+// AGENTS.md, SOUL.md and USER.md load. It runs in auto mode; calls the safety check won't clear come to the UI as prompts.
 // At rollover (or /new) the old thread is summarized into Atlas/chats/<date>.md and committed.
 import path from "node:path";
 import crypto from "node:crypto";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { LIFEOS, STATE, today, readJson, writeJson } from "./paths.mjs";
 import { buildShortTerm, CONSOLE_PREAMBLE } from "./memory.mjs";
+import { denied } from "./agents.mjs";
 
 const STATE_FILE = path.join(STATE, "chat.json");
 const SETTINGS = ["user", "project", "local"]; // "project" is what loads AGENTS.md
@@ -156,6 +157,11 @@ export function warm() {
       cwd: LIFEOS,
       settingSources: SETTINGS,
       includePartialMessages: true,
+      // Auto mode, like the AGENTS tab: Claude Code's safety check approves routine calls, the hard
+      // stops in agents-denied-tools always apply, and anything the check won't clear still comes
+      // to the UI through askPermission.
+      permissionMode: "auto",
+      disallowedTools: denied(),
       canUseTool: askPermission,
       ...(first
         ? { systemPrompt: { type: "preset", preset: "claude_code", append: `${CONSOLE_PREAMBLE}\n\n${mem.text}`, snapshot: true },

@@ -22,17 +22,16 @@ Each check either finds nothing (move on), finds something Atlas can handle itse
 - Search Screenpipe since the last tick (meetings, Teams, Outlook) for things the user promised: "I'll send", "I can get you", "by Friday", "let me follow up", "I'll check".
 - Check each against the Actions board. If it's missing, add it with `origin: inferred`, `confidence`, and the quote. Nudge only if it has a date within 2 days.
 
-## 4. Gaps between activity and what's needed
+## 4. Untracked work
 
-- Gather what's coming due: Open Items in the MEMORY.md files, the Deadlines section of active `Wiki/topics/` pages, and actions due this week.
-- Compare it with what the user has worked on today (Screenpipe `/activity-summary`).
-- Nudge when something is due within 2 working days and the user has had no activity on it today. Say what's due, when, and the next concrete step. At most one gap nudge per tick.
-- Also note anything they worked on that isn't captured anywhere (a new thread, a decision in chat): drop a note in `00_Inbox/` so inbox-process files it.
+- Priorities, deadlines against activity and "what to work on next" belong to the copilot (`jobs/copilot`, `Copilot/`), so the heartbeat doesn't nudge about them.
+- Still here: anything the user worked on that isn't captured anywhere (a new thread, a decision in chat). Compare Screenpipe `/activity-summary` since the last tick with lifeos and drop a note in `00_Inbox/` so inbox-process files it.
 
 ## 5. Stuck jobs and inbox
 
 - Scheduled jobs: the latest run of each one in `~/.local/state/lifeos/logs/<job>/`, against the schedule in `jobs/launchd/install.sh`. A job is stuck if its last run failed, or if its scheduled time today passed with no run.
 - Fix: re-run a failed job once a day (request it in `Heartbeat/rerun-requests`) if the failure looks transient (Screenpipe or network down, timeout). If the cause is a permission denial or a broken prompt, don't re-run it. Nudge the user with the cause and a proposed fix instead.
+- Sign-ins: grep today's entries in `Copilot/log.md`, `jobs/comms-ingest/log.md` and the latest job outputs in `~/.local/state/lifeos/logs/` for `AUTH: <source> needs re-authorization`, and count your own tool calls that failed for that reason. Nudge once a day per source (key `auth:<source>:<date>`): "<Source> needs signing in again: run `claude` in a terminal, then /mcp, <source>." For Claude itself (`claude auth status` says not logged in, or job runs fail with an expired OAuth session), the fix is `claude auth login`. Jobs fall back to Screenpipe meanwhile, so say what they're missing (email, chat, calendar, Jira).
 - `00_Inbox/`: items older than 4 hours during work hours mean inbox-process skipped them. Say which ones and why, from `jobs/inbox-process/log.md`.
 
 ## 6. Life admin

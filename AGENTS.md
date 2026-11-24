@@ -68,6 +68,7 @@ Cite where an answer came from (file, meeting id, date). If sources disagree, sa
 | Workstation | Route here when I... |
 | :---- | :---- |
 | Work | ...am working on my main job or client project (rename this row and the `Work/` folder to your project) |
+| Copilot | ...ask what to work on, what's the priority, how a work thread is tracking, or to plan or re-plan my day or week |
 
 *Common next rows, created with "Creating New Workstations" below: Email HQ (drafting and replying to email), Travel (trips, flights, hotels, documents), Family (birthdays, gifts, school, household), Career (role, 1:1s, training).*
 
@@ -83,9 +84,9 @@ Coding work in `~/git/<repo>` follows that repo's own AGENTS.md/CLAUDE.md plus t
 
 ## Jobs
 
-Scheduled jobs keep lifeos current. The **heartbeat** is Atlas's proactive tick: every 30 minutes on weekdays it runs the `HEARTBEAT.md` checklist and nudges me. Turn it on and off with `make start`, `make stop`, `make restart`, `make status`, `make beat` (one tick now) and `make logs`. They are agent-agnostic prompts that any scheduler can run. Each job's prompt lives in `jobs/<job-id>/SKILL.md`; see `jobs/README.md`.
+Scheduled jobs keep lifeos current. The **heartbeat** is Atlas's proactive tick: every 30 minutes on weekdays it runs the `HEARTBEAT.md` checklist and nudges me. Turn it on and off with `make start`, `make stop`, `make restart`, `make status`, `make beat` (one tick now) and `make logs`. The **worklog** job turns Screenpipe activity into hourly time blocks in `Worklog/YYYY-MM-DD.md`. **comms-ingest** reads my work email and chat every two hours on weekdays (Screenpipe's on-screen capture, or my company's search connector if I have one) and files what changed into the right workstation and wiki pages. The **copilot** is Atlas as my work director: it keeps a ranked stack of what I'm driving in `Copilot/focus.json` (deadlines, progress, next actions), re-plans in the morning, after meetings and at 4 PM, nudges when I drift from the top priority, and shows in the console's FOCUS tab. They are agent-agnostic prompts that any scheduler can run. Each job's prompt lives in `jobs/<job-id>/SKILL.md`; see `jobs/README.md`.
 
-The **Atlas console** (the Atlas macOS app, built with `make app`; source in `apps/atlas-console/`) is the main way to talk to Atlas: a live feed of every job and heartbeat report plus one chat thread per day. Each day's thread is summarized into `Atlas/chats/YYYY-MM-DD.md`. Its NOTES tab (and Obsidian's Daily Notes) write my own daily notes to `Daily/YYYY-MM-DD.md`: first-hand notes, and `- [ ]` lines are action items I've given myself. Its AGENTS tab runs coding agents: real Claude Code sessions started in lifeos, each working in its own `~/git/<repo>.worktrees/<slug>` worktree on branch `agents/<slug>`.
+The **Atlas console** (the Atlas macOS app, built with `make app`; source in `apps/atlas-console/`) is the main way to talk to Atlas: a live feed of every job and heartbeat report plus one chat thread per day. Each day's thread is summarized into `Atlas/chats/YYYY-MM-DD.md`. Its COMMS tab has a WORK LOG pane: the day's timeline from `Worklog/YYYY-MM-DD.md` (hourly Screenpipe time blocks written by the worklog job, tagged work or personal) plus meetings, the calendar, commits and actions done. Its FOCUS tab shows the copilot's stack. Its NOTES tab (and Obsidian's Daily Notes) write my own daily notes to `Daily/YYYY-MM-DD.md`: first-hand notes, and `- [ ]` lines are action items I've given myself. Its AGENTS tab runs coding agents: real Claude Code sessions started in lifeos, each working in its own `~/git/<repo>.worktrees/<slug>` worktree on branch `agents/<slug>`.
 
 ## Creating New Workstations
 

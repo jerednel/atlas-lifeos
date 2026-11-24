@@ -225,7 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
       item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),
       item("Paste", #selector(NSText.paste(_:)), "v"), item("Select All", #selector(NSText.selectAll(_:)), "a"),
     ])
-    let tabs = ["Comms", "Notes", "Feed", "Sys", "Mem", "Agents"].enumerated().map { i, name -> NSMenuItem in
+    let tabs = ["Comms", "Focus", "Notes", "Feed", "Sys", "Mem", "Agents"].enumerated().map { i, name -> NSMenuItem in
       let t = item(name, #selector(showTab(_:)), String(i + 1)); t.tag = i; return t
     }
     let themes = ["Phosphor", "Synthwave", "Dracula"].map { name -> NSMenuItem in

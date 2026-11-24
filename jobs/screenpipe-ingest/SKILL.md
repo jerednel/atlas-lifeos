@@ -20,6 +20,7 @@ Run `python3 -I ~/lifeos/jobs/screenpipe-meeting-export/export.py` so every meet
 Use the read-only helper: `~/lifeos/jobs/bin/sp-get.sh '<path-with-query>' /tmp/lifeos-screenpipe/<name>.json`, then Read the file.
 - Meetings: `/meetings?start_time=...&end_time=now&limit=50` and `/meetings/<id>`. A meeting with `meeting_end: null` is still in progress: skip it this run, and the next run will pick it up.
 - Activity: `/activity-summary?start_time=...&end_time=now` (check data_status) to see which apps and topics took up the window. Then `/search?q=<term>&start_time=...&end_time=now&content_type=all&limit=20&fields=type,content.app_name,content.text,content.transcription,content.timestamp` for the threads that matter (always include start_time, keep limit at 20 or less, encode spaces as %20). Search the apps and topics the summary shows: Teams, Outlook and Gmail threads, documents, and names from Wiki/people.md and the MEMORY files.
+- **Work email and chat (Outlook, Teams) are comms-ingest's** when it runs: don't file their content here, so the two jobs don't file the same message twice. Work *meetings* (calls Screenpipe recorded) are still yours. Exception: if `jobs/comms-ingest/log.md` shows no successful run in the last day, file Outlook and Teams content as before and say so in the log.
 - `/memories?q=<term>&limit=20` when useful.
 
 Never fetch or write the API token yourself. If Screenpipe can't be reached, log it, end the run with a short failure message saying what failed, and stop.

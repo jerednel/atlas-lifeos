@@ -8,6 +8,7 @@
 //   GET  /api/notes?date=  a daily note (Daily/YYYY-MM-DD.md); PUT { date, text, baseMtime } saves it
 //   GET  /api/notes/list   dates that have a note
 //   GET  /api/today        the TODAY panel; POST /api/today/act { id, op } triages; POST /api/today/shutdown { top3 }
+//   GET  /api/focus        the FOCUS tab (Copilot/focus.json + the user's overrides); POST /api/focus/act { id, op }; POST /api/focus/agent { id, engine } sends a thread to an agent; POST /api/focus/now runs the copilot
 //   POST /api/today/agent  { id } sends a board action to a new context agent (or returns the one already on it)
 //   GET  /api/agents       coding agents, repos, engines; POST /api/agents { task, repo, engine } starts one (new worktree + claude or copilot)
 //   POST /api/agents/{stop,merge,remove,focus} { id }; POST /api/agents/update { id, title?, pinned?, archived? }; GET /api/agents/diff?id=; POST /api/agents/hook (Claude Code hooks)
@@ -22,6 +23,8 @@ import { send, newThread, interrupt, answerPermission, chatState, onChatEvent, w
 import { LIFEOS, STATE, today, readJson, writeJson } from "./lib/paths.mjs";
 import { readNote, saveNote, listNotes, flushCommits } from "./lib/notes.mjs";
 import { todayView, triage, shutdown, sendToAgent } from "./lib/today.mjs";
+import { worklogView } from "./lib/worklog.mjs";
+import { focusView, focusAct, whatNow, watchFocus, threadToAgent } from "./lib/focus.mjs";
 import { WebSocketServer } from "ws";
 import { ENGINES, initAgents, listAgents, listRepos, createAgent, attach, stopAgent, stopAll, hook, diff, merge, removeAgent, setFocus, updateAgent } from "./lib/agents.mjs";
 
@@ -42,10 +45,10 @@ function broadcast(event, data) {
 onChatEvent(broadcast);
 initAgents({ broadcast, postNudge: (text, source, extra) => postNudge(text, source, extra).catch((err) => console.error(`agent nudge failed: ${err.message}`)) });
 
-// Heartbeat reports become nudges in COMMS. The seen-list survives restarts; on the very first
+// Heartbeat and copilot reports become nudges in COMMS. The seen-list survives restarts; on the very first
 // run everything already on disk counts as seen, so old reports don't flood the thread.
 const SEEN_FILE = path.join(STATE, "nudges-seen.json");
-const isNudge = (e) => e.job === "heartbeat" && ["ok", "alert"].includes(e.status);
+const isNudge = (e) => ["heartbeat", "copilot"].includes(e.job) && ["ok", "alert"].includes(e.status);
 let seen = new Set(readJson(SEEN_FILE, null) ?? feed.filter(isNudge).map((e) => e.id));
 writeJson(SEEN_FILE, [...seen]);
 function postNewNudges() {
@@ -64,6 +67,8 @@ watchFeed(() => {
   broadcast("feed", { feed, jobs: jobHealth(feed), actions: actionStats() });
   postNewNudges();
 });
+
+watchFocus(() => broadcast("focus", focusView()));
 
 function json(res, status, body) {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
@@ -109,6 +114,11 @@ const routes = {
   },
   "GET /api/notes/list": () => ({ dates: listNotes(), today: today() }),
   "GET /api/today": () => todayView(),
+  "GET /api/focus": () => focusView(),
+  "POST /api/focus/act": async (req) => focusAct(await body(req)),
+  "POST /api/focus/agent": async (req) => threadToAgent(await body(req)), // { id, engine } thread -> agent that works it
+  "POST /api/focus/now": () => { const r = whatNow(() => broadcast("focus", focusView())); broadcast("focus", focusView()); return r; },
+  "GET /api/worklog": (req) => worklogView(new URL(req.url, "http://x").searchParams.get("date") || today()),
   "POST /api/today/act": async (req) => {
     const r = triage(await body(req));
     broadcast("today", {}); // other open windows refresh

@@ -2,7 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const S = { feed: [], jobs: [], actions: {}, messages: [], seen: new Set(), busy: false, unread: 0, linked: false, thread: "" };
 
-const TABS = ["comms", "notes", "feed", "sys", "mem", "agents"];
+const TABS = ["comms", "focus", "notes", "feed", "sys", "mem", "agents"];
 const GLYPH = { ok: "●", alert: "▲", failed: "✖", silent: "·", running: "◌", brief: "◆", empty: "○" };
 const STATE_WORD = { ok: "NOMINAL", silent: "NOMINAL", alert: "ALERT", failed: "FAILURE", running: "RUNNING", empty: "NO OUTPUT" };
 const SUGGESTIONS = ["What's on my plate today?", "Anything I promised someone this week?", "Why are the jobs failing?", "What's coming up at home?"];
@@ -56,9 +56,10 @@ function showTab(name) {
   if (name === "feed") { S.unread = 0; renderBadge(); }
   if (name === "mem") loadMemory();
   if (name === "notes") { window.notes?.open(); window.today?.refresh(); }
-  document.body.classList.toggle("wide", name === "notes" || name === "agents"); // these get the globe's column
+  document.body.classList.toggle("wide", name === "notes" || name === "agents" || name === "focus"); // these get the globe's column
   window.agents?.show(name === "agents");
-  if (name === "comms") $("#input").focus();
+  if (name === "comms") { $("#input").focus(); window.worklog?.refresh(); }
+  if (name === "focus") window.focusTab?.refresh();
 }
 $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); });
 const currentTab = () => document.querySelector("#tabs button.on").dataset.tab;
@@ -83,11 +84,13 @@ function msgNode(m) {
   }
   else if (m.role === "nudge") {
     const when = new Date(m.ts).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toUpperCase();
-    div.innerHTML = `<div class="who">◉ ATLAS · HEARTBEAT ${when}</div><div class="body md">${md(m.text)}</div>
-      <div class="replies"><button data-r="Do it.">DO IT</button><button data-r="Snooze that until tomorrow morning.">SNOOZE</button><button data-r="Tell me more about that.">MORE</button><button data-r="" title="Dismiss">✓</button></div>`;
+    const copilot = String(m.source || "").startsWith("copilot/");
+    div.innerHTML = `<div class="who">◉ ATLAS · ${copilot ? "COPILOT" : "HEARTBEAT"} ${when}</div><div class="body md">${md(m.text)}</div>
+      <div class="replies">${copilot ? "<button data-focus>FOCUS</button>" : ""}<button data-r="Do it.">DO IT</button><button data-r="Snooze that until tomorrow morning.">SNOOZE</button><button data-r="Tell me more about that.">MORE</button><button data-r="" title="Dismiss">✓</button></div>`;
     div.querySelector(".replies").addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
+      if (b.dataset.focus !== undefined) return showTab("focus");
       div.classList.add("handled");
       if (b.dataset.r) sendText(b.dataset.r); // ✓ just dismisses, no model call
     });
@@ -277,7 +280,7 @@ function renderFooter() {
     <span class="seg">SIGNALS 24H <b>${day}</b></span>
     <span class="seg ${failing ? "warn" : ""}">FAULTS <b>${failing}</b></span>
     <span class="grow"></span>
-    ${flashText ? `<span class="seg warn"><b>${esc(flashText)}</b></span>` : `<span class="keys">${document.documentElement.classList.contains("native") ? "⌘1-6 TABS · ⌘N NEW THREAD" : "⌥1-6 TABS · /NEW THREAD"} · ESC STOP · Y/A/N AUTH</span>`}`;
+    ${flashText ? `<span class="seg warn"><b>${esc(flashText)}</b></span>` : `<span class="keys">${document.documentElement.classList.contains("native") ? "⌘1-7 TABS · ⌘N NEW THREAD" : "⌥1-7 TABS · /NEW THREAD"} · ESC STOP · Y/A/N AUTH</span>`}`;
 }
 
 function setCoreState(text, warn = false) { const el = $("#core-state"); el.textContent = text; el.classList.toggle("warn", warn); }
@@ -298,7 +301,7 @@ function applyFeed({ feed, jobs, actions }, initial = false) {
     const loudEntries = feed.filter((e) => fresh.has(e.id) && !["silent", "empty", "running"].includes(e.status));
     const loud = loudEntries.length;
     if (loud && currentTab() !== "feed") { S.unread += loud; renderBadge(); }
-    loudEntries.filter((e) => e.job !== "heartbeat").slice(0, 3).forEach((e) => // heartbeat reports arrive as nudges instead
+    loudEntries.filter((e) => e.job !== "heartbeat" && e.job !== "copilot").slice(0, 3).forEach((e) => // heartbeat reports arrive as nudges instead
     native("signal", `${e.job}${e.status === "alert" || e.status === "failed" ? " ▲" : ""}`, firstLine(e)));
   }
   renderFeed(initial ? new Set() : fresh); renderJobs(); renderVitals(); renderLatest();
@@ -311,6 +314,7 @@ function connect() {
   const on = (name, fn) => es.addEventListener(name, (e) => fn(JSON.parse(e.data)));
   on("feed", (d) => { applyFeed(d); window.today?.refresh(); });
   on("today", () => window.today?.refresh());
+  on("focus", (v) => window.focusTab?.update(v));
   on("agents", (list) => window.agents?.update(list));
   on("chat:message", appendMessage);
   on("chat:delta", appendDelta);
@@ -338,7 +342,7 @@ function native(type, title, body) {
 /* ---------------- Keys + ambience ---------------- */
 addEventListener("keydown", (e) => {
   const typing = e.target.matches("textarea, input") || !!e.target.closest?.("[contenteditable=true]"); // includes the notes editor
-  const tabKey = /^Digit[1-6]$/.test(e.code) ? Number(e.code.slice(-1)) : 0;
+  const tabKey = /^Digit[1-7]$/.test(e.code) ? Number(e.code.slice(-1)) : 0;
   if (e.target.closest?.(".xterm") && !(tabKey && e.altKey)) return; // an agent terminal owns its keys, Esc included
   if (e.key === "Escape") { if (S.busy) api("/api/interrupt", {}); else e.target.blur(); return; }
   if (tabKey && e.altKey) { e.preventDefault(); showTab(TABS[tabKey - 1]); return; } // ⌥1-4 works while typing
@@ -350,7 +354,7 @@ addEventListener("keydown", (e) => {
     if (btn && (a === "deny" || btn.textContent.includes("["))) answer(perm.dataset.id, a); // no one-key approve when defaultToNo
     return;
   }
-  if (/^[1-6]$/.test(e.key)) showTab(TABS[e.key - 1]);
+  if (/^[1-7]$/.test(e.key)) showTab(TABS[e.key - 1]);
   if (e.key === "/") { e.preventDefault(); showTab("comms"); }
 });
 

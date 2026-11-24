@@ -1,4 +1,4 @@
-# Hard stops for coding agents in the AGENTS tab (they run in auto mode). Lighter than
+# Hard stops for coding agents in the AGENTS tab and for the COMMS chat (both run in auto mode). Lighter than
 # jobs/denied-tools.common because the user is driving these sessions: normal pushes and draft PRs
 # are their everyday Work flow, so they stay allowed. {LIFEOS} becomes the vault path.
 Bash(git push --force*)

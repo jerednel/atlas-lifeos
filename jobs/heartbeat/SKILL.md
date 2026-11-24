@@ -27,7 +27,7 @@ Tools:
 
 ## 4. Decide what to tell the user
 - A candidate nudge has a stable key (for example `action:<id>:due`, `brief:<event id>`, `job:<job>:<date>`, `gap:<topic>:<date>`). Skip it if `state.nudged[key]` exists, unless the situation got worse (now overdue, now today). Record each nudge you send with its date. Drop keys older than 14 days.
-- Rank by urgency: a meeting in the next 60 minutes > something due today > a broken job > a commitment due within 2 days > a gap > life admin. Send at most 3 nudges.
+- Rank by urgency: a meeting in the next 60 minutes > something due today > a broken job > a commitment due within 2 days > life admin (priority and drift nudges are the copilot's). Send at most 3 nudges.
 
 ## 5. Save and log
 - Write `Heartbeat/state.json` with `last_tick` set to now.

@@ -1,0 +1,2 @@
+# Hard stops for this job, added to jobs/denied-tools.common (see run-job.sh).
+mcp__atlassian__transitionJiraIssue

@@ -129,11 +129,25 @@ function lastChatSummary() {
   } catch { return ""; }
 }
 
+// The copilot's stack (Copilot/focus.json), so "what should I work on?" in COMMS matches FOCUS.
+// Only the parts that change the answer; the full file is one Read away.
+function focusSection() {
+  const f = readJson(path.join(LIFEOS, "Copilot/focus.json"), null);
+  if (!f?.updated) return "";
+  const open = (f.threads || []).filter((t) => t.status !== "done").slice(0, 8);
+  return [
+    `Updated ${f.updated} (${f.trigger || "?"}). Full stack, trails and sources: Copilot/focus.json; rules: Copilot/AGENTS.md.`,
+    f.now ? `NOW: ${f.now.action}${f.now.why ? ` (${f.now.why})` : ""}` : "",
+    ...open.map((t) => `${t.rank ?? "-"}. ${t.title} [${t.status}${t.deadline ? `, due ${t.deadline}` : ""}, ${t.progress ?? 0}%] next: ${t.next || "-"}`),
+  ].filter(Boolean).join("\n");
+}
+
 export function buildShortTerm() {
   const now = new Date();
   const parts = [
     `# Short-term memory (built ${now.toLocaleString("en-US", { weekday: "long", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })})`,
     "## Actions", actionsSection(),
+    ...(() => { const f = focusSection(); return f ? ["## Copilot focus stack", f] : []; })(),
     "## Coming up (next 14 days, from MEMORY.md files)", comingUpSection(),
     "## Recent job and heartbeat reports (36h)", feedSection(),
   ];

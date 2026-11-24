@@ -1,0 +1,6 @@
+# Hard stops for comms-ingest, added to jobs/denied-tools.common (see run-job.sh). It files facts;
+# it never touches the board (actions-extract does), Jira transitions, or the copilot's state.
+mcp__atlassian__transitionJiraIssue
+Edit(/{LIFEOS}/Actions/**)
+Edit(/{LIFEOS}/Copilot/**)
+Edit(/{LIFEOS}/HEARTBEAT.md)
