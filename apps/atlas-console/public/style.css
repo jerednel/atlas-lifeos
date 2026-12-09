@@ -98,6 +98,7 @@ nav button:hover { color: var(--ph); }
 nav button.on { color: var(--ph-hi); border-color: var(--ph-mid); background: var(--bg); }
 nav button b { font: 14px var(--mono); color: var(--bg); background: var(--amber); padding: 0 5px; margin-left: 4px; text-shadow: none; vertical-align: 4px; }
 nav button b:empty { display: none; }
+nav.show-n button::before { content: attr(data-n); font: 14px var(--mono); color: var(--bg); background: var(--ph-hi); padding: 0 5px; margin-right: 6px; text-shadow: none; vertical-align: 2px; }
 .clock { display: flex; flex-direction: column; align-items: flex-end; padding-bottom: 10px; font: 22px/1 var(--display); }
 #date { font-size: 13px; letter-spacing: 2px; color: var(--ph-mid); font-family: var(--mono); }
 
@@ -124,6 +125,7 @@ main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 
 @keyframes fadein { from { opacity: 0; transform: translateY(3px); } }
 .msg .who { font: 18px/1 var(--display); letter-spacing: 2px; color: var(--ph-mid); margin-bottom: 3px; }
 .msg.user .who { color: var(--ph-dim); }
+.msg .via { font: 13px/1 var(--display); letter-spacing: 1px; margin-left: 8px; padding: 1px 5px; border: 1px solid currentColor; vertical-align: 2px; opacity: .8; }
 .msg.user .body { color: var(--ph-hi); white-space: pre-wrap; }
 .msg.user .body::before { content: "> "; color: var(--ph-mid); }
 .msg.tool { margin: -8px 0 10px; font-size: 12.5px; color: var(--ph-mid); text-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -284,7 +286,7 @@ footer .keys { color: var(--ph-dim); text-shadow: none; }
 .msg.nudge.handled { opacity: .7; }
 
 /* --- TODAY panel beside the daily note -------------------------------- */
-.notes-body { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--today-w, minmax(300px, 38%)); }
+.notes-body { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--tree-w, 210px) minmax(0, 1fr) var(--today-w, minmax(300px, 38%)); }
 #today { border-left: 1px solid var(--ph-dim); display: flex; flex-direction: column; min-height: 0; outline: none; font-size: 13px; }
 #today:focus-visible { box-shadow: inset 0 0 0 1px var(--ph-mid); }
 .t-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; border-bottom: 1px dashed var(--ph-dim); font: 22px/1 var(--display); letter-spacing: 4px; color: var(--ph-hi); }
@@ -320,7 +322,7 @@ footer .keys { color: var(--ph-dim); text-shadow: none; }
 .t-write { margin: 16px 14px 0; border: 1px solid var(--ph); padding: 6px 12px; font: 18px/1 var(--display); letter-spacing: 3px; color: var(--ph-hi); }
 .t-write:hover { background: var(--ph); color: var(--bg); text-shadow: none; }
 #note-editor .cm-content { max-width: none; }
-@media (max-width: 1100px) { .notes-body { grid-template-columns: 1fr; grid-template-rows: 1fr 40%; } #today { border-left: 0; border-top: 1px solid var(--ph-dim); } }
+@media (max-width: 1100px) { .notes-body { grid-template-columns: 1fr; grid-template-rows: 28% 1fr 40%; } #note-side { border-right: 0; border-bottom: 1px solid var(--ph-faint); } #today { border-left: 0; border-top: 1px solid var(--ph-dim); } }
 body.wide main { grid-template-columns: minmax(0, 1fr); }
 body.wide aside { display: none; }
 
@@ -504,3 +506,18 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
 .w-item.upcoming .w-time, .w-item.upcoming .w-icon { color: var(--amber); }
 .w-now { margin: 8px 14px 2px; padding-top: 4px; border-top: 1px solid var(--amber); font-size: 10px; letter-spacing: 2px; color: var(--amber); }
 .f-agent { font-size: 10px; letter-spacing: 1px; color: var(--accent); }
+
+/* NOTES file tree */
+#note-side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--ph-faint); }
+#note-side .side-bar { display: flex; gap: 6px; padding: 8px; }
+#note-side .side-bar button { border: 1px solid var(--ph-dim); padding: 2px 8px; font-size: 11px; letter-spacing: 1px; }
+#tree-form { display: flex; flex-direction: column; gap: 3px; padding: 0 8px 8px; font-size: 10px; color: var(--ph-mid); letter-spacing: .5px; }
+#tree-form input { background: transparent; border: 1px solid var(--ph-mid); color: var(--ph-hi); font: 13px var(--mono); padding: 3px 6px; outline: none; }
+#tree-form-err { color: var(--amber); }
+#note-tree { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 20px; font-size: 13px; }
+.tn { padding: 3px 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 2px solid transparent; }
+.tn:hover { background: rgba(var(--ph-rgb),.05); }
+.tn.on { border-left-color: var(--ph); background: rgba(var(--ph-rgb),.08); color: var(--ph-hi); }
+.tn.dir { color: var(--ph-hi); letter-spacing: 1px; }
+.tn.empty { color: var(--ph-dim); cursor: default; font-style: italic; }
+.tn .tg { display: inline-block; width: 14px; color: var(--ph-mid); }

@@ -2,7 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const S = { feed: [], jobs: [], actions: {}, messages: [], seen: new Set(), busy: false, unread: 0, linked: false, thread: "" };
 
-const TABS = ["comms", "focus", "notes", "feed", "sys", "mem", "agents"];
+const TABS = ["comms", "focus", "board", "notes", "feed", "sys", "mem", "agents"]; // same order as the header buttons and the app menu (⌘1-8)
 const GLYPH = { ok: "●", alert: "▲", failed: "✖", silent: "·", running: "◌", brief: "◆", empty: "○" };
 const STATE_WORD = { ok: "NOMINAL", silent: "NOMINAL", alert: "ALERT", failed: "FAILURE", running: "RUNNING", empty: "NO OUTPUT" };
 const SUGGESTIONS = ["What's on my plate today?", "Anything I promised someone this week?", "Why are the jobs failing?", "What's coming up at home?"];
@@ -55,12 +55,18 @@ function showTab(name) {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.id === `tab-${name}`));
   if (name === "feed") { S.unread = 0; renderBadge(); }
   if (name === "mem") loadMemory();
+  if (name === "board") { const f = $("#board-frame"); if (!f.src) f.src = "http://localhost:4747"; }
   if (name === "notes") { window.notes?.open(); window.today?.refresh(); }
-  document.body.classList.toggle("wide", name === "notes" || name === "agents" || name === "focus"); // these get the globe's column
+  document.body.classList.toggle("wide", name === "notes" || name === "agents" || name === "focus" || name === "board"); // these get the globe's column
   window.agents?.show(name === "agents");
   if (name === "comms") { $("#input").focus(); window.worklog?.refresh(); }
   if (name === "focus") window.focusTab?.refresh();
 }
+window.addEventListener("message", (e) => { // the embedded board asks to show the AGENTS tab after a send
+  if (e.origin !== "http://localhost:4747") return;
+  if (e.data?.atlas === "show-tab" && e.data.tab === "agents") showTab("agents");
+  if (e.data?.atlas === "open-agent" && e.data.id) { showTab("agents"); window.agents?.open(e.data.id); }
+});
 $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); });
 const currentTab = () => document.querySelector("#tabs button.on").dataset.tab;
 
@@ -69,8 +75,9 @@ function msgNode(m) {
   const div = document.createElement("div");
   div.className = `msg ${m.role}`;
   div.dataset.id = m.id;
-  if (m.role === "user") div.innerHTML = `<div class="who">YOU</div><div class="body">${esc(m.text)}</div>`;
-  else if (m.role === "atlas") div.innerHTML = `<div class="who">ATLAS</div><div class="body md">${md(m.text)}</div>`;
+  const via = m.via ? ` <span class="via" title="Sent by ${esc(m.via)}">✆ ${esc(m.via.toUpperCase())}</span>` : "";
+  if (m.role === "user") div.innerHTML = `<div class="who">YOU${via}</div><div class="body">${esc(m.text)}</div>`;
+  else if (m.role === "atlas") div.innerHTML = `<div class="who">ATLAS${via}</div><div class="body md">${md(m.text)}</div>`;
   else if (m.role === "nudge" && m.agent) { // a coding agent finished or needs approval
     const when = new Date(m.ts).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toUpperCase();
     div.innerHTML = `<div class="who">◉ ATLAS · AGENT ${when}</div><div class="body md">${md(m.text)}</div>
@@ -280,7 +287,7 @@ function renderFooter() {
     <span class="seg">SIGNALS 24H <b>${day}</b></span>
     <span class="seg ${failing ? "warn" : ""}">FAULTS <b>${failing}</b></span>
     <span class="grow"></span>
-    ${flashText ? `<span class="seg warn"><b>${esc(flashText)}</b></span>` : `<span class="keys">${document.documentElement.classList.contains("native") ? "⌘1-7 TABS · ⌘N NEW THREAD" : "⌥1-7 TABS · /NEW THREAD"} · ESC STOP · Y/A/N AUTH</span>`}`;
+    ${flashText ? `<span class="seg warn"><b>${esc(flashText)}</b></span>` : `<span class="keys">${document.documentElement.classList.contains("native") ? "⌘1-8 TABS · ⌘N NEW THREAD" : "⌥1-8 TABS · /NEW THREAD"} · ESC STOP · Y/A/N AUTH</span>`}`;
 }
 
 function setCoreState(text, warn = false) { const el = $("#core-state"); el.textContent = text; el.classList.toggle("warn", warn); }
@@ -340,9 +347,18 @@ function native(type, title, body) {
 }
 
 /* ---------------- Keys + ambience ---------------- */
+
+// Holding the tab modifier (⌘ in the app, ⌥ in a browser) shows each tab's number on its button.
+TABS.forEach((name, i) => document.querySelector(`#tabs button[data-tab="${name}"]`)?.setAttribute("data-n", i + 1));
+const tabMod = () => (document.documentElement.classList.contains("native") ? "Meta" : "Alt");
+const showNumbers = (on) => $("#tabs").classList.toggle("show-n", on);
+addEventListener("keydown", (e) => { if (e.key === tabMod()) showNumbers(true); });
+addEventListener("keyup", (e) => { if (e.key === tabMod()) showNumbers(false); });
+addEventListener("blur", () => showNumbers(false)); // ⌘-Tab away while holding it
+
 addEventListener("keydown", (e) => {
   const typing = e.target.matches("textarea, input") || !!e.target.closest?.("[contenteditable=true]"); // includes the notes editor
-  const tabKey = /^Digit[1-7]$/.test(e.code) ? Number(e.code.slice(-1)) : 0;
+  const tabKey = /^Digit[1-8]$/.test(e.code) ? Number(e.code.slice(-1)) : 0;
   if (e.target.closest?.(".xterm") && !(tabKey && e.altKey)) return; // an agent terminal owns its keys, Esc included
   if (e.key === "Escape") { if (S.busy) api("/api/interrupt", {}); else e.target.blur(); return; }
   if (tabKey && e.altKey) { e.preventDefault(); showTab(TABS[tabKey - 1]); return; } // ⌥1-4 works while typing
@@ -354,7 +370,7 @@ addEventListener("keydown", (e) => {
     if (btn && (a === "deny" || btn.textContent.includes("["))) answer(perm.dataset.id, a); // no one-key approve when defaultToNo
     return;
   }
-  if (/^[1-7]$/.test(e.key)) showTab(TABS[e.key - 1]);
+  if (/^[1-8]$/.test(e.key)) showTab(TABS[e.key - 1]);
   if (e.key === "/") { e.preventDefault(); showTab("comms"); }
 });
 

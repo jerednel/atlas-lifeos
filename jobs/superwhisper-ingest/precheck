@@ -1,0 +1,10 @@
+#!/bin/bash
+# Export Superwhisper meetings (script, no model), then start Claude only when a raw page is
+# newer than the job's log, i.e. a meeting was created or its notes changed since the last run.
+# The export only rewrites a page when its content changed, so mtimes are meaningful.
+[[ -n "${SKIP_PRECHECK:-}" ]] && exit 0
+LIFEOS="${LIFEOS:-$HOME/lifeos}"
+python3 -I "$LIFEOS/jobs/superwhisper-export/export.py" > /dev/null || exit 0   # the next run retries
+LOG="$LIFEOS/jobs/superwhisper-ingest/log.md"
+if [[ -f "$LOG" ]]; then NEWER=(-newer "$LOG"); else NEWER=(); fi
+find "$LIFEOS/01_Reference/Meetings" -name 'superwhisper-*.md' "${NEWER[@]}" -print -quit | grep -q .

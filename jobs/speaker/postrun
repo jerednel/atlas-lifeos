@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+// Runs after the speaker's agent, outside its sandbox. The agent only writes the text; this script is
+// what sends it (by dropping it in the iMessage outbox) and then moves the cursor, so the agent itself
+// never messages anyone. A failed run leaves everything pending for the next pass.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const HOME = os.homedir();
+const DIR = path.join(HOME, ".local/state/lifeos/speaker");
+const OUTBOX = path.join(HOME, ".local/state/lifeos/imessage/outbox");
+const LOGS = path.join(HOME, ".local/state/lifeos/logs/speaker");
+const PENDING = path.join(DIR, "pending.json");
+const STATE = path.join(DIR, "state.json");
+
+let pending;
+try { pending = JSON.parse(fs.readFileSync(PENDING, "utf8")); } catch { process.exit(0); }
+const latest = fs.readdirSync(LOGS).filter((f) => f.endsWith(".md")).sort().pop();
+if (!latest) process.exit(0);
+const out = path.join(LOGS, latest);
+let code = "";
+try { code = fs.readFileSync(out.replace(/\.md$/, ".exit"), "utf8").trim(); } catch { process.exit(0); }
+if (code !== "0") process.exit(0);
+
+const state = JSON.parse(fs.readFileSync(STATE, "utf8"));
+const text = fs.readFileSync(out, "utf8").trim();
+if (text && text !== "[SILENT]") {
+  fs.mkdirSync(OUTBOX, { recursive: true });
+  const name = `speaker-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  fs.writeFileSync(path.join(OUTBOX, `${name}.tmp`), text);
+  fs.renameSync(path.join(OUTBOX, `${name}.tmp`), path.join(OUTBOX, `${name}.txt`));
+  state.last_spoke = Date.now();
+}
+const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+if (pending.moment) state[pending.moment] = today;
+state.cursor = Math.max(state.cursor, ...pending.candidates.map((c) => c.mtime));
+fs.writeFileSync(STATE, JSON.stringify(state, null, 2));
+fs.rmSync(PENDING);

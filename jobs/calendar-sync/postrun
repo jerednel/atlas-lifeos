@@ -1,0 +1,12 @@
+#!/bin/bash
+# Runs after the agent, outside its sandbox: mirror events.json to the Gmail calendar.
+# Own notification on failure, because run-job.sh only sees the agent's reply.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+STATE="$HOME/.local/state/lifeos/calendar-sync"
+OUT=$(python3 -I "$DIR/sync.py" sync 2>&1); STATUS=$?
+echo "$(date '+%Y-%m-%d %H:%M') exit=$STATUS $OUT" >> "$STATE/sync.log"
+if [[ $STATUS -ne 0 ]]; then
+  osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' \
+    "lifeos: calendar-sync" "${OUT:0:200}" >/dev/null 2>&1 || true
+fi
+exit $STATUS

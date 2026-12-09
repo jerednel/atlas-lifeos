@@ -13,6 +13,7 @@ const JIRA_TARGETS = { review: "In Review", done: "Done" }; // mirrors lib/store
 const ORIGINS = { explicit: "Explicit", inferred: "Inferred", captured: "Captured" };
 
 const state = {
+  agents: {}, // action id -> { id, status } for tasks with an open agent session (from the console)
   store: { actions: [] },
   view: { kind: "list", key: "inbox" },
   origins: new Set(Object.keys(ORIGINS)),
@@ -235,7 +236,7 @@ function card(a) {
     ? `<div class="suggest"><span>Job suggests <b>${esc(LISTS[a.suggest.gtd]?.label)}</b>: ${esc(a.suggest.reason)}</span>
        <button class="btn sm" data-suggest="accept">Accept</button><button class="btn sm ghost" data-suggest="dismiss">Dismiss</button></div>`
     : "";
-  return `<article class="card ${a.origin === "inferred" ? "inferred" : ""} ${a.gtd === "done" ? "is-done" : ""} ${state.sel === a.id ? "sel" : ""}" data-id="${a.id}">
+  return `<article class="card ${state.agents[a.id] ? "has-agent" : ""} ${a.origin === "inferred" ? "inferred" : ""} ${a.gtd === "done" ? "is-done" : ""} ${state.sel === a.id ? "sel" : ""}" data-id="${a.id}">
     <button class="check" data-done title="Done (X)"><svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></svg></button>
     <div>
       <div class="title">${esc(a.title)}</div>
@@ -250,7 +251,7 @@ function card(a) {
         ${a.due ? `<span class="due ${overdue ? "overdue" : ""}">Due ${fmtDate(a.due)}</span>` : ""}
       </div>
     </div>
-    <div class="quick">${quick}</div>
+    <div class="quick">${state.agents[a.id] ? `<button class="qbtn agent-open" data-agent title="An agent session is open for this task">OPEN AGENT</button>` : `<button class="qbtn" data-agent title="Send to a Claude agent (Atlas console)" style="--c:#8ab4ff">⟐</button>`}${quick}</div>
     ${sug}
   </article>`;
 }
@@ -304,6 +305,7 @@ function renderDetail() {
       ${s.quote ? `<blockquote>${esc(s.quote)}</blockquote>` : ""}
       ${s.file ? `<div class="path">${esc(s.file)}</div>` : ""}
       <div class="links">
+        <button class="btn sm" data-agent>${state.agents[a.id] ? "Open agent" : "Send to agent"}</button>
         ${s.file ? `<a class="btn sm" href="${obsidian(s.file)}">Open in Obsidian</a>` : ""}
         ${s.meeting_id ? `<a class="btn sm" href="screenpipe://meeting/${s.meeting_id}">Open in Screenpipe</a>` : ""}
       </div>
@@ -509,9 +511,47 @@ $("#toast").addEventListener("click", (e) => {
   }
 });
 
+// ---------- send to agent ----------
+const CONSOLE = "http://127.0.0.1:4748";
+/**
+ * Sends a card to a new (or its existing) Claude agent through the Atlas console, which must be running.
+ * When the board is embedded in the console's BOARD tab, also asks the console to show the AGENTS tab.
+ *
+ * Args:
+ *   id: The action id.
+ */
+async function sendToAgent(id) {
+  const open = (agentId) => window.parent !== window && window.parent.postMessage({ atlas: "open-agent", id: agentId }, "*");
+  if (state.agents[id]) { // already has a session: go to it
+    if (window.parent === window) toast("Open the Atlas app's AGENTS tab; that task's agent is listed there.");
+    return open(state.agents[id].id);
+  }
+  try {
+    const r = await fetch(`${CONSOLE}/api/today/agent`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    state.agents[id] = { id: j.id, status: j.status };
+    toast("Sent to an agent. Open the AGENTS tab to follow it.");
+    open(j.id);
+    render();
+  } catch (e) {
+    toast(`Couldn't reach the Atlas console (${e.message}). Is the app open?`);
+  }
+}
+
+/** Learns which tasks have an open agent session, so their cards can say so. Quiet if the console is closed. */
+async function loadAgents() {
+  try {
+    const { byAction } = await (await fetch(`${CONSOLE}/api/today/agents`)).json();
+    if (JSON.stringify(byAction) !== JSON.stringify(state.agents)) { state.agents = byAction; render(); }
+  } catch { /* console not running: leave the marks as they were */ }
+}
+setInterval(loadAgents, 8000);
+loadAgents();
+
 // ---------- events ----------
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-list],[data-project],[data-origin],[data-jira],[data-done],[data-move],[data-confirm-match],[data-cancel-sync],[data-reconfirm],[data-suggest],[data-close],[data-pmove],[data-pskip],.card");
+  const t = e.target.closest("[data-list],[data-project],[data-origin],[data-jira],[data-done],[data-move],[data-confirm-match],[data-cancel-sync],[data-reconfirm],[data-suggest],[data-agent],[data-close],[data-pmove],[data-pskip],.card");
   if (!t || e.target.closest("a")) return;
   const cardId = t.closest(".card")?.dataset.id;
   const ctxId = cardId || (t.closest("#detail") && state.open);
@@ -528,6 +568,7 @@ document.addEventListener("click", (e) => {
   } else if ("jira" in t.dataset) state.jiraOnly = !state.jiraOnly;
   else if ("done" in t.dataset) return move(cardId, byId(cardId).gtd === "done" ? "next" : "done");
   else if (t.dataset.move) return move(ctxId, t.dataset.move);
+  else if ("agent" in t.dataset) return sendToAgent(ctxId);
   else if (t.dataset.suggest) return patch(ctxId, { suggest: t.dataset.suggest }, { toast: t.dataset.suggest === "accept" ? "Suggestion accepted" : "Dismissed" });
   else if ("close" in t.dataset) return closeDetail();
   else if ("confirmMatch" in t.dataset) return patch(state.open, { confirm_match: true }, { toast: "Jira link confirmed" });

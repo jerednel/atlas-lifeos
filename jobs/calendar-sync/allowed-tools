@@ -1,0 +1,10 @@
+# Tools calendar-sync is meant to use (see jobs/run-job.sh). Passed to the agent as guidance; hard stops live in denied-tools.
+Read
+Write
+ToolSearch
+mcp__glean__chat
+mcp__glean__search
+Bash(date *)
+Bash(date)
+Bash(mkdir -p ~/.local/state/lifeos/calendar-sync*)
+Bash(mv ~/.local/state/lifeos/calendar-sync/events.json.tmp ~/.local/state/lifeos/calendar-sync/events.json)

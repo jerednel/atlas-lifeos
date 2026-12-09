@@ -56,7 +56,9 @@ echo "$STATUS" > "${OUT%.md}.exit"   # read by the Atlas console to tell a faile
 if [[ $STATUS -ne 0 ]]; then
   notify "Run failed (exit $STATUS). See ${OUT%.md}.stderr.log"
 elif [[ "$(tr -d '[:space:]' < "$OUT")" != "[SILENT]" ]] \
-  && ! curl -s -m 1 -o /dev/null http://127.0.0.1:4748/api/notes/list; then
+  && ! curl -s -m 1 -o /dev/null http://127.0.0.1:4748/api/notes/list \
+  && ! { [[ "$JOB" == heartbeat || "$JOB" == copilot ]] && launchctl print "gui/$(id -u)/com.lifeos.imessage" >/dev/null 2>&1; }; then
+  # (heartbeat and copilot reports are spoken by the speaker job while the iMessage bridge runs, so no banner)
   # When Atlas is running it shows the report and sends the notification itself; only ping here when it isn't.
   notify "$(head -c 200 "$OUT")"
 fi

@@ -1,0 +1,14 @@
+# Atlas Reminders sync
+
+Two-way sync between the Actions board (the source of truth) and Apple Reminders, so the user's open items show up on their phone. No model; a script runs every 5 minutes from its own LaunchAgent. `make reminders-start | -stop | -restart | -status | -logs`. Dry run: `node apps/atlas-reminders/sync.mjs --dry`.
+
+- **What gets a reminder:** all of the user's own open actions (`mine`) in Inbox, Next or Waiting. Someday, Reference, Review, Done and other people's actions stay on the board. A pass creates at most 40 reminders (`REMINDERS_MAX_CREATES` raises it for a bulk load).
+- **Lists are the GTD stages:** Inbox, Next, Waiting (created if missing). New items always land in Inbox. Moving a reminder between them on the phone changes the action's stage on the board, and a stage change on the board moves the reminder. Closed reminders stay closed and are never recreated; a deleted reminder is unlinked and not recreated.
+- **Areas are tags, set by hand.** A script can't set Reminders tags (no tag property in its scripting dictionary, and a `#hashtag` in script-written text stays plain text), so each reminder's notes start with the area as a hashtag. An Inbox item's first line reads `Suggest: Next · #Projects`: move it to a list and add the tag yourself. Mapping and suggestions are in `rules.mjs`.
+- **Process my Reminders inbox:** `process.mjs --plan | --apply` (and the `process-reminders-inbox` skill, which texts like "process my reminders inbox" invoke) moves Inbox items to Next, or Waiting if they wait on someone. It leaves low-confidence inferred items, items with no area and items not yet on the board in Inbox. Manual processing is the default; this only runs when asked.
+- **Titles** go over exactly as written. Notes carry the board notes, who it waits on, the Jira key and the source meeting, plus an `[atlas:<id>]` marker that links the two. Don't delete the marker.
+- **From the phone:** check-off marks the action done; a rename or new due date is taken when the board hasn't changed it since the last sync; moving a reminder between Inbox, Next and Waiting changes the action's stage; a reminder you type yourself becomes a captured action. Notes edited on the phone are not synced back. Deleting a reminder just unlinks it (the action stays on the board).
+- **Conflicts:** if both sides changed the same field, the board wins.
+- **Moved reminders get a new id** in Reminders, so the marker is what re-links them.
+- **Files:** `sync.mjs` (the pass), `rules.mjs` (lists, tags, suggestions, notes), `process.mjs` (the inbox processor), `reminders.mjs` and `reminders.jxa.js` (the Reminders bridge), `service.sh` (LaunchAgent). State and log: `~/.local/state/lifeos/reminders-sync/` and `~/.local/state/lifeos/logs/reminders/`.
+- Writes to the board go through `apps/actions-board/lib/store.mjs`, like the console's TODAY panel.

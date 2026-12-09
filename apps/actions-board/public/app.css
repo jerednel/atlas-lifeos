@@ -371,3 +371,7 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* A task with an open agent session: lit border, and the quick button says OPEN AGENT. */
+.card.has-agent { border-color: color-mix(in srgb, #8ab4ff 70%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, #8ab4ff 22%, transparent), 0 0 14px color-mix(in srgb, #8ab4ff 28%, transparent); }
+.qbtn.agent-open { --c: #8ab4ff; width: auto; padding: 0 8px; font-size: 10px; letter-spacing: .06em; color: var(--c); border-color: color-mix(in srgb, var(--c) 50%, transparent); }

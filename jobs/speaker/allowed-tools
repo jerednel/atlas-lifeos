@@ -1,0 +1,4 @@
+# Tools the speaker is meant to use (see jobs/run-job.sh). Read-only; delivery is done by postrun, not the agent.
+Read
+Glob
+Grep

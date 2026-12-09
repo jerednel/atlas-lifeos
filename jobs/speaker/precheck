@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+// Decides, with no model call, whether Atlas has something worth saying by text. launchd fires it every
+// 15 min on weekdays; it lets a run through only when there is a reason, and writes that reason to
+// ~/.local/state/lifeos/speaker/pending.json for SKILL.md:
+//   findings   heartbeat or copilot reports that no one has spoken about yet (batched, at most one text per 20 min)
+//   morning    once a day from 08:15 until noon
+//   wrapup     once a day from 17:30 until 21:00
+// The postrun script delivers the reply and moves the cursor, so a skipped or failed run is retried.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const HOME = os.homedir();
+const DIR = path.join(HOME, ".local/state/lifeos/speaker");
+const LOGS = path.join(HOME, ".local/state/lifeos/logs");
+const STATE = path.join(DIR, "state.json");
+const SOURCES = ["heartbeat", "copilot"];
+const RETRY_MS = 10 * 60 * 1000, GAP_MS = 20 * 60 * 1000;
+
+const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
+const day = (d) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+fs.mkdirSync(DIR, { recursive: true });
+const now = new Date(), today = day(now), nowMin = now.getHours() * 60 + now.getMinutes();
+const manual = Boolean(process.env.SKIP_PRECHECK);
+// First run starts from now, so old reports are never read out. SPEAKER_BACKFILL_HOURS is for testing.
+let state = read(STATE, { cursor: now.getTime() });
+if (process.env.SPEAKER_BACKFILL_HOURS) state.cursor = now.getTime() - Number(process.env.SPEAKER_BACKFILL_HOURS) * 3600e3;
+
+/** Reports from the source jobs newer than the cursor that succeeded and said something. */
+function findings() {
+  const out = [];
+  for (const job of SOURCES) {
+    const dir = path.join(LOGS, job);
+    let names = [];
+    try { names = fs.readdirSync(dir).filter((f) => f.endsWith(".md")); } catch { continue; }
+    for (const f of names) {
+      const file = path.join(dir, f), mtime = fs.statSync(file).mtimeMs;
+      if (mtime <= state.cursor) continue;
+      let code = "";
+      try { code = fs.readFileSync(file.replace(/\.md$/, ".exit"), "utf8").trim(); } catch { continue; } // still running
+      const text = fs.readFileSync(file, "utf8").trim();
+      if (code === "0" && text && text !== "[SILENT]") out.push({ job, file, mtime });
+    }
+  }
+  return out.sort((a, b) => a.mtime - b.mtime);
+}
+
+const candidates = findings();
+let moment = null;
+if (nowMin >= 8 * 60 + 15 && nowMin < 12 * 60 && state.morning !== today) moment = "morning";
+else if (nowMin >= 17 * 60 + 30 && nowMin < 21 * 60 && state.wrapup !== today) moment = "wrapup";
+
+const since = (t) => now.getTime() - (t || 0);
+if (!manual) {
+  if (!moment && !candidates.length) process.exit(1);
+  if (since(state.last_attempt) < RETRY_MS) process.exit(1);
+  if (!moment && since(state.last_spoke) < GAP_MS) process.exit(1); // findings wait and get batched
+}
+fs.writeFileSync(path.join(DIR, "pending.json"), JSON.stringify({ now: now.toISOString(), moment, candidates }, null, 2));
+fs.writeFileSync(STATE, JSON.stringify({ ...state, last_attempt: now.getTime() }, null, 2));
+process.exit(0);

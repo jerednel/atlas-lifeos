@@ -5,21 +5,22 @@
 // (so they load the user's rules and memory) with the worktree added as a working directory.
 // Claude Code hooks report back here (working / finished / needs you), which drives the status
 // dots and the COMMS nudges. There's no cap on agents: like the Claude desktop app, only the ones
-// in use keep a process. One that's been READY for 30 minutes is hung up and resumes when opened.
+// in use keep a process. One that's been READY for 4 hours is hung up and resumes when opened.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import pty from "node-pty";
 import { LIFEOS, STATE, readJson, writeJson } from "./paths.mjs";
+import { read as readBoard } from "../../actions-board/lib/store.mjs";
 
 const run = promisify(execFile);
 const HOME = os.homedir();
 const GIT_ROOT = process.env.ATLAS_GIT || path.join(HOME, "git"); // overridable for testing
 const FILE = path.join(STATE, "agents.json");
-const IDLE_MIN = Number(process.env.ATLAS_AGENT_IDLE_MIN || 30); // READY this long, unwatched: hang up
+const IDLE_MIN = Number(process.env.ATLAS_AGENT_IDLE_MIN || 240); // READY this long (4h), unwatched: hang up
 const BUFFER = 1024 * 1024;    // terminal output kept for redrawing when the tab reopens
 const bin = (name, env) => process.env[env]
   || [path.join(HOME, ".local/bin", name), `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`].find((p) => fs.existsSync(p))
@@ -78,7 +79,7 @@ function slugify(task) {
 }
 
 // the user's convention: ~/git/<repo>.worktrees/<slug> on branch agents/<slug>.
-export async function createAgent({ task = "", repo = "lifeos", engine = "claude" }) {
+export async function createAgent({ task = "", repo = "lifeos", engine = "claude", headless = false }) {
   task = task.trim();
   if (!task) throw Object.assign(new Error("describe the task first"), { status: 400 });
   const r = listRepos().find((x) => x.name === repo);
@@ -94,11 +95,19 @@ export async function createAgent({ task = "", repo = "lifeos", engine = "claude
     id: crypto.randomUUID(), slug, task, repo: r.name, repoPath: r.path, worktree, branch, base, baseSha,
     engine: ENGINES[engine] ? engine : "claude", created: new Date().toISOString(), status: "starting",
   };
-  return launch(a, firstPrompt(a));
+  return launch(a, firstPrompt(a), headless);
 }
 
-function launch(a, prompt) {
+// headless: only record the agent (a text turn runs its first prompt, see textAgentTurn). The prompt is kept
+// as `kickoff` until then, and the agent shows as stopped in the tab, where opening it resumes the session.
+function launch(a, prompt, headless = false) {
   agents.unshift(a);
+  if (headless) {
+    Object.assign(a, { status: "stopped", kickoff: prompt });
+    save();
+    emit("agents", listAgents());
+    return view(a);
+  }
   save();
   start(a, prompt);
   emit("agents", listAgents());
@@ -107,14 +116,14 @@ function launch(a, prompt) {
 
 // From a board action on the TODAY panel: no worktree up front. The agent first gathers the context
 // and recommends a next step; most actions are emails or checks, not code. One agent per action.
-export function createContextAgent(action, engine = "claude") {
+export function createContextAgent(action, engine = "claude", headless = false) {
   const existing = agents.find((x) => x.action === action.id);
   if (existing) return view(existing);
   const a = {
     id: crypto.randomUUID(), slug: slugify(action.title), task: action.title, repo: "lifeos", repoPath: LIFEOS,
     action: action.id, engine: ENGINES[engine] ? engine : "claude", created: new Date().toISOString(), status: "starting",
   };
-  return launch(a, contextPrompt(action));
+  return launch(a, contextPrompt(action), headless);
 }
 
 function contextPrompt(x) {
@@ -329,10 +338,20 @@ export function hook(id, event, payload = {}) {
   if (event === "prompt") changed(a, { status: "working", idleSince: null });
   if (event === "stop") {
     changed(a, { status: "idle", lastAt: new Date().toISOString(), idleSince: new Date().toISOString() });
+    // A text from the phone may be waiting on this reply. The Stop hook can fire a moment before the transcript
+    // has the final message, so if it isn't there yet, look again for a few seconds.
+    if ((waiters.get(id) || []).length) {
+      if (!resolveWaiter(a, payload.transcript_path)) {
+        let tries = 0;
+        const timer = setInterval(() => { if (resolveWaiter(a, payload.transcript_path) || ++tries >= 12) clearInterval(timer); }, 500);
+      }
+      return { ok: true }; // they're reading it by text, so no COMMS nudge
+    }
     const finish = (text) => {
       const last = (text || "").trim();
       changed(a, { last: last.slice(0, 600) });
-      if (focused !== id) nudge(`**Agent ${a.title || a.slug} finished.** ${last.slice(0, 400) || "(no reply text)"}`, `agent/${id}/${Date.now()}`, { agent: id });
+      if (a.watch) textUpdate(a, "finished a turn", last);
+      else if (focused !== id) nudge(`**Agent ${a.title || a.slug} finished.** ${last.slice(0, 400) || "(no reply text)"}`, `agent/${id}/${Date.now()}`, { agent: id });
     };
     // Claude sends the reply in the payload. Copilot fires Stop just before it writes the reply to
     // its transcript, so read that a moment later.
@@ -342,7 +361,8 @@ export function hook(id, event, payload = {}) {
   // permission_prompt is Claude asking to run something; idle_prompt just repeats "finished"
   if (event === "notify" && payload.notification_type !== "idle_prompt") {
     changed(a, { status: "needs-you", idleSince: null });
-    if (focused !== id) nudge(`**Agent ${a.title || a.slug} needs you.** ${payload.message || ""}`, `agent/${id}/${Date.now()}`, { agent: id });
+    if (a.watch) textUpdate(a, "needs your approval at the desk", payload.message || "");
+    else if (focused !== id) nudge(`**Agent ${a.title || a.slug} needs you.** ${payload.message || ""}`, `agent/${id}/${Date.now()}`, { agent: id });
   }
   return { ok: true };
 }
@@ -411,3 +431,294 @@ setInterval(() => {
 // On restart nothing is live: anything that was running is now resumable.
 for (const a of agents) if (["starting", "working", "idle", "needs-you"].includes(a.status)) a.status = "stopped";
 save();
+
+/* ---------------- Agents driven by text message ---------------- */
+
+// A text turn runs the same Claude session the AGENTS tab resumes (the agent's id is the session id,
+// started from lifeos), so "resume" at the desk picks up exactly where the phone left off. Text turns
+// follow the strict job deny list (no pushes, no Jira or Confluence writes, no edits to Atlas's rules);
+// commits in the worktree are allowed. Turns can't show approval prompts.
+const TEXT_AGENT_RULES = `You are a coding agent. The user is driving you by text from their phone through Atlas, which relays your reply. \
+End every turn with a short plain-text report of up to about ten lines (no markdown, no tables, no file dumps): what you changed (file names are fine), what you checked and what you couldn't, and what you need from them or would do next. \
+Commit finished work in your worktree, but never push. You can't show approval prompts: if something is blocked or needs their yes, say what you need and stop. \
+Keep client specifics out of your reply (company names, figures, table or system names); first names of people are fine. When they open this session at their desk it continues from here.`;
+
+const turning = new Set(); // agent ids with a text turn running
+
+/**
+ * The hard stops for text turns: the console agents' list plus the strict job list.
+ *
+ * Returns:
+ *   Array of deny rules.
+ */
+function strictDenied() {
+  let extra = [];
+  try {
+    extra = fs.readFileSync(path.join(LIFEOS, "jobs/denied-tools.common"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  } catch { /* strict list missing: the console's own list still applies */ }
+  return [...new Set([...denied(), ...extra])];
+}
+
+/**
+ * Finds the agent's reply to one specific message by reading its transcript, so a Stop hook that belongs to
+ * earlier work (a queued message can land right as a turn ends) is never mistaken for the answer.
+ *
+ * Args:
+ *   file: The session transcript (.jsonl) from the Stop hook payload.
+ *   line: The exact text that was typed into the terminal.
+ * Returns:
+ *   The agent's final text after that message, or "" if it hasn't answered yet.
+ */
+function replyAfter(file, line) {
+  let lines = [];
+  try { lines = fs.readFileSync(file, "utf8").trim().split("\n"); } catch { return ""; }
+  const textOf = (m) => (typeof m?.content === "string" ? m.content
+    : (m?.content || []).filter((x) => x?.type === "text").map((x) => x.text).join(" ")).replace(/\s+/g, " ").trim();
+  let at = -1, reply = "";
+  lines.forEach((raw, i) => {
+    let d; try { d = JSON.parse(raw); } catch { return; }
+    // Typed while idle it is a user entry; typed mid-task Claude Code folds it into the running turn as a queued_command.
+    const ours = (d.type === "user" && textOf(d.message) === line)
+      || (d.type === "attachment" && d.attachment?.type === "queued_command" && String(d.attachment.prompt || "").replace(/\s+/g, " ").trim() === line);
+    if (ours) { at = i; reply = ""; }
+    else if (at >= 0 && d.type === "assistant") reply = textOf(d.message) || reply;
+  });
+  return reply;
+}
+
+// Replies we're waiting on from live agents: id -> [{ line, resolve, reject, timer }]. Each Stop hook checks the
+// transcript for an answer to the oldest one.
+const waiters = new Map();
+
+/**
+ * Resolves the oldest waiting text if the transcript now holds the agent's reply to it.
+ *
+ * Args:
+ *   a: The agent record.
+ *   file: The session transcript path from the Stop hook.
+ * Returns:
+ *   True if a waiter was answered.
+ */
+function resolveWaiter(a, file) {
+  const hit = (waiters.get(a.id) || []).map((x) => ({ x, reply: replyAfter(file, x.line) })).find((y) => y.reply);
+  if (!hit) return false;
+  clearTimeout(hit.x.timer);
+  waiters.set(a.id, waiters.get(a.id).filter((x) => x !== hit.x));
+  changed(a, { last: hit.reply.slice(0, 600) });
+  hit.x.resolve(hit.reply);
+  return true;
+}
+
+/**
+ * Types a message into a live agent's terminal and resolves with its reply. If the agent is mid-task the
+ * text queues in Claude Code and is answered when it gets to it (the hooks tell ours apart from the work in progress).
+ *
+ * Args:
+ *   a: The agent record (must be live).
+ *   text: What to type (newlines become spaces so it submits as one message).
+ * Returns:
+ *   Promise of the agent's reply text.
+ * Throws:
+ *   Error if no reply arrives within 30 minutes.
+ */
+function relayToLive(a, text) {
+  const line = text.replace(/\s*\n\s*/g, " ").trim();
+  return new Promise((resolve, reject) => {
+    const list = waiters.get(a.id) || [];
+    const w = { line, resolve, reject };
+    w.timer = setTimeout(() => {
+      waiters.set(a.id, (waiters.get(a.id) || []).filter((x) => x !== w));
+      reject(new Error("no reply from the agent yet; it may still be working"));
+    }, 30 * 60 * 1000);
+    waiters.set(a.id, [...list, w]);
+    const { term } = live.get(a.id);
+    term.write(line);
+    setTimeout(() => term.write("\r"), 250); // a separate keystroke, so the TUI treats it as Enter
+  });
+}
+
+/**
+ * Sends one text turn to an agent and returns its reply: relayed into the live session if it's running at
+ * the desk, otherwise a headless turn on its Claude session. The first turn creates the
+ * session (with the kickoff prompt if there is one); later turns resume it.
+ *
+ * Args:
+ *   id: The agent id.
+ *   text: What the user said (ignored on the first turn, which runs the kickoff prompt).
+ * Returns:
+ *   Promise of { reply } with the agent's answer.
+ * Throws:
+ *   Error (status 409) if the agent is already handling a text or is waiting on an approval at the desk; Error if claude fails.
+ */
+export async function textAgentTurn(id, text) {
+  const a = find(id);
+  if (a.engine === "copilot") throw Object.assign(new Error("Copilot agents can't be driven by text"), { status: 409 });
+  if (turning.has(id)) throw Object.assign(new Error("that agent is still working on the last message"), { status: 409 });
+  turning.add(id);
+  if (!a.watch) changed(a, { watch: true }); // from now on every turn's end is texted to them, also when they drive it at the desk
+  const first = !a.textSession && a.kickoff;
+  try {
+    // Running at the desk: type the text into that live session and wait for its next reply, instead of
+    // starting a second session on the same transcript. Only an agent waiting on an approval is left alone.
+    if (live.has(id)) {
+      if (a.status === "needs-you") throw Object.assign(new Error("that agent is waiting on an approval at your desk"), { status: 409 });
+      return { reply: await relayToLive(a, first ? a.kickoff : text), tookOver: false };
+    }
+    changed(a, { status: "working", idleSince: null });
+    const env = { ...process.env };
+    for (const k of Object.keys(env)) if (/^CLAUDE/.test(k) && k !== "CLAUDE_CONFIG_DIR") delete env[k];
+    const args = [
+      "-p", first ? a.kickoff : text, "--output-format", "json", "--permission-mode", "auto",
+      "--add-dir", a.worktree || GIT_ROOT, "--append-system-prompt", TEXT_AGENT_RULES,
+      ...(first ? ["--session-id", a.id, "-n", a.slug] : ["--resume", a.id]),
+      "--disallowedTools", ...strictDenied(), // last: the flag is variadic
+    ];
+    const out = await new Promise((resolve, reject) => {
+      const p = spawn(CLAUDE, args, { cwd: LIFEOS, env, stdio: ["ignore", "pipe", "pipe"] });
+      let so = "", se = "";
+      const timer = setTimeout(() => p.kill("SIGTERM"), 30 * 60 * 1000);
+      p.stdout.on("data", (d) => (so += d));
+      p.stderr.on("data", (d) => (se += d));
+      p.on("close", (code) => { clearTimeout(timer); code === 0 ? resolve(so) : reject(new Error(se.trim().slice(0, 300) || `claude exited ${code}`)); });
+    });
+    const j = JSON.parse(out);
+    if (j.is_error) throw new Error(String(j.result || "agent error").slice(0, 300));
+    const reply = String(j.result || "").trim();
+    changed(a, { status: "stopped", textSession: true, kickoff: undefined, last: reply.slice(0, 600), lastAt: new Date().toISOString(), via: "imessage" });
+    return { reply };
+  } catch (err) {
+    if (!live.has(id)) changed(a, { status: "stopped" });
+    throw err;
+  } finally {
+    turning.delete(id);
+  }
+}
+
+/**
+ * Starts (or finds) an agent for a board action, ready to be driven by text. It gets a context agent in lifeos
+ * that cuts a worktree only if the work turns into code. Runs the kickoff turn so the caller gets a first report back.
+ *
+ * Args:
+ *   actionId: The board action id.
+ * Returns:
+ *   Promise of { agent, reply } where agent is { id, slug, title, worktree }.
+ */
+export async function startTextAgent(actionId) {
+  const action = readBoard().actions.find((x) => x.id === actionId);
+  if (!action) throw Object.assign(new Error("no such action"), { status: 404 });
+  const existing = agents.find((x) => x.action === actionId);
+  let a;
+  if (existing) a = existing;
+  else a = createContextAgent(action, "claude", true);
+  const rec = find(a.id);
+  // An agent that already has a session continues it; the kickoff only runs for a brand-new one.
+  const reply = rec.kickoff ? (await textAgentTurn(rec.id, "")).reply
+    : (await textAgentTurn(rec.id, `the user asked you to pick this task back up by text. Say where it stands and what you'd do next.`)).reply;
+  return { agent: { id: rec.id, slug: rec.slug, title: rec.title || rec.task, worktree: rec.worktree || null }, reply };
+}
+
+const OUTBOX = path.join(process.env.IMESSAGE_STATE || path.join(HOME, ".local/state/lifeos/imessage"), "outbox");
+
+/**
+ * Texts the user a detailed update about an agent they are following by text. The agent's own words may name clients
+ * or systems (it isn't bound by the text rules when they drive it at the desk), so a small model rewrites them
+ * under the same rules first; if that fails they get a plain pointer instead of raw text.
+ *
+ * Args:
+ *   a: The agent record.
+ *   event: What happened, in words ("finished a turn").
+ *   raw: The agent's last message or the notification text.
+ * Returns:
+ *   Nothing (fire and forget; failures are logged).
+ */
+function textUpdate(a, event, raw) {
+  const name = a.title || a.task || a.slug;
+  const rules = fs.readFileSync(path.join(LIFEOS, "apps/atlas-imessage/voice-rules.txt"), "utf8").trim();
+  const prompt = `${rules}\n\nA coding agent working on "${name}" ${event}. Write the update text to the user: detailed but under about 900 characters, plain text, line breaks between points. Start with the agent's label in square brackets. Cover what it did or found, what it checked, and what it needs from them or does next. Use only what is below.\n\n${String(raw).slice(0, 6000)}`;
+  const p = spawn(CLAUDE, ["-p", prompt, "--model", "haiku", "--tools", "", "--no-session-persistence", "--output-format", "text"], { cwd: os.tmpdir(), stdio: ["ignore", "pipe", "ignore"] });
+  let out = "";
+  p.stdout.on("data", (d) => (out += d));
+  const done = (text) => {
+    try {
+      fs.mkdirSync(OUTBOX, { recursive: true });
+      const f = path.join(OUTBOX, `agent-${a.id.slice(0, 8)}-${Date.now()}`);
+      fs.writeFileSync(`${f}.tmp`, text);
+      fs.renameSync(`${f}.tmp`, `${f}.txt`);
+    } catch (e) { console.error(`agent update failed: ${e.message}`); }
+  };
+  p.on("close", (code) => done(code === 0 && out.trim() ? out.trim() : `[${name.split(/\s+/).slice(0, 4).join(" ")}] The agent ${event}. Details are in the Agents tab.`));
+}
+
+/**
+ * Finds an existing git worktree for a PR number, branch or folder words across the user's repos.
+ *
+ * Args:
+ *   hint: What they said, e.g. "123", "PR 123" or "login-fix".
+ * Returns:
+ *   Promise of { repo, repoPath, path, branch } or null.
+ */
+async function findWorktree(hint) {
+  const num = String(hint).match(/\b(\d{2,6})\b/)?.[1];
+  const words = String(hint).toLowerCase().replace(/\b(pr|pull request|branch|worktree)\b/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  for (const r of listRepos()) {
+    let list = [];
+    try {
+      const raw = await git(r.path, "worktree", "list", "--porcelain");
+      list = raw.split("\n\n").map((blk) => ({ path: blk.match(/^worktree (.+)$/m)?.[1], branch: blk.match(/^branch refs\/heads\/(.+)$/m)?.[1] })).filter((w) => w.path && w.branch && w.path !== r.path);
+    } catch { continue; }
+    let prBranch = null;
+    if (num) {
+      try { prBranch = JSON.parse((await run("gh", ["pr", "view", num, "--json", "headRefName"], { cwd: r.path, timeout: 20000 })).stdout).headRefName; } catch { /* not a PR in this repo */ }
+    }
+    const hit = (prBranch && list.find((w) => w.branch === prBranch))
+      || (words.length > 2 && list.find((w) => `${path.basename(w.path)} ${w.branch}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").includes(words)));
+    if (hit) return { repo: r.name, repoPath: r.path, ...hit };
+  }
+  return null;
+}
+
+/**
+ * Starts an agent on an existing worktree (a PR's, say) from a text, briefed with the recent conversation, and
+ * runs its first turn. The agent shows up in the Agents tab, can be opened at the desk, and from then on every
+ * turn's end is texted to them. If an agent already works that worktree it is reused.
+ *
+ * Args:
+ *   task: What they asked for, in their words.
+ *   hint: PR number, branch or worktree words that point at the worktree.
+ *   context: Recent conversation lines (already from their thread) so the agent gets what Atlas knows.
+ * Returns:
+ *   Promise of { agent, reply } like startTextAgent.
+ */
+export async function startTextAgentOnWorktree(task, hint, context = "") {
+  const wt = await findWorktree(hint);
+  if (!wt) throw Object.assign(new Error(`no worktree found for "${String(hint).slice(0, 40)}"`), { status: 404 });
+  const brief = `the user asked, by text through Atlas: ${JSON.stringify(task)}\n\nYou are working in the existing worktree ${wt.path} on branch ${wt.branch}. ` +
+    `Atlas (their chief of staff) is steering you for them: do the work, commit in this worktree (never push), and end each turn with the report described in your rules. ` +
+    `Recent conversation between the user and Atlas, for context (it may mention today's meetings or decisions; if something you need is unclear, stop and ask rather than guess):\n\n${context || "(none)"}\n\n${WHERE_TO_LOOK}`;
+  let a = agents.find((x) => x.worktree === wt.path);
+  if (!a) {
+    const baseSha = await git(wt.path, "rev-parse", "HEAD");
+    a = launch({
+      id: crypto.randomUUID(), slug: slugify(hint || task), task: String(task).slice(0, 120), repo: wt.repo, repoPath: wt.repoPath,
+      worktree: wt.path, branch: wt.branch, base: wt.branch, baseSha, engine: "claude", created: new Date().toISOString(), status: "starting", adopted: true,
+    }, brief, true);
+  }
+  const rec = find(a.id);
+  const { reply } = await textAgentTurn(rec.id, rec.kickoff ? "" : `${brief.split("\n\nYou are working")[0]}\n\nContinue with this on the same worktree.`);
+  return { agent: { id: rec.id, slug: rec.slug, title: rec.title || rec.task, worktree: rec.worktree }, reply };
+}
+
+/**
+ * Resumes an agent the user already has (started from FOCUS, TODAY or + NEW) so they can drive it by text.
+ * If it's running at their desk, the text is relayed into that live session (see relayToLive).
+ *
+ * Args:
+ *   id: The agent id.
+ * Returns:
+ *   Promise of { agent, reply, tookOver } where reply is where the agent says things stand.
+ */
+export async function resumeTextAgent(id) {
+  const rec = find(id);
+  const { reply, tookOver } = await textAgentTurn(rec.id, rec.kickoff ? "" : "the user picked this back up by text. Say where it stands and what you'd do next.");
+  return { agent: { id: rec.id, slug: rec.slug, title: rec.title || rec.task, worktree: rec.worktree || null }, reply, tookOver };
+}

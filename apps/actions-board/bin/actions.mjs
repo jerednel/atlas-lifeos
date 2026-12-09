@@ -29,6 +29,30 @@ function mergeJira(old, jira, now) {
 }
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+const STOP = new Set("a an the to of for and on in with from by is be will that this it at as or our his her their up out".split(" "));
+const tokens = (s) => new Set(norm(s).split(" ").filter((w) => w.length > 1 && !STOP.has(w)));
+
+/**
+ * Whether two actions look like the same commitment worded differently: same owner (or one owner is just the
+ * other's first name) and titles that share most of their meaningful words. A safety net behind the job's own
+ * reconcile step, so a re-worded copy of an action doesn't land on the board.
+ *
+ * Args:
+ *   a: An action already on the board.
+ *   b: A candidate action.
+ * Returns:
+ *   True if b looks like a duplicate of a.
+ */
+function similar(a, b) {
+  const oa = norm(a.owner || ""), ob = norm(b.owner || "");
+  const sameOwner = oa === ob || (!oa.includes(" ") && ob.split(" ")[0] === oa) || (!ob.includes(" ") && oa.split(" ")[0] === ob);
+  if (!sameOwner) return false;
+  const ta = tokens(a.title), tb = tokens(b.title);
+  if (ta.size < 3 || tb.size < 3) return false; // too short to judge by words alone
+  const shared = [...ta].filter((w) => tb.has(w)).length;
+  return shared / (ta.size + tb.size - shared) >= 0.7;
+}
+
 const commands = {
   list() {
     const cutoff = new Date(Date.now() - 30 * 864e5).toISOString();
@@ -44,10 +68,14 @@ const commands = {
       const out = { added: [], skipped: [] };
       for (const input of load(arg)) {
         const action = makeAction(input);
-        const dupe = store.actions.find(
+        const recent = new Date(Date.now() - 60 * 864e5).toISOString();
+        const open = (a) => a.gtd !== "done" || (a.completed || "") >= recent; // done long ago may legitimately recur
+        const exact = store.actions.find(
           (a) => a.id === action.id || (norm(a.title) === norm(action.title) && a.owner === action.owner),
         );
-        if (dupe) out.skipped.push(`${action.title} (exists as ${dupe.id})`);
+        const near = !exact && store.actions.find((a) => open(a) && similar(a, action));
+        if (exact) out.skipped.push(`${action.title} (exists as ${exact.id})`);
+        else if (near) out.skipped.push(`~ ${action.title} (similar to ${near.id}: ${near.title})`);
         else {
           store.actions.push(action);
           out.added.push(`${action.id} ${action.gtd} ${action.title}`);
@@ -57,7 +85,7 @@ const commands = {
     });
     console.log(`added ${report.added.length}, skipped ${report.skipped.length}`);
     report.added.forEach((l) => console.log(`+ ${l}`));
-    report.skipped.forEach((l) => console.log(`= ${l}`));
+    report.skipped.forEach((l) => console.log(l.startsWith("~") ? l : `= ${l}`));
   },
 
   jira() {

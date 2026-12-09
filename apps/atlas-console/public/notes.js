@@ -113,7 +113,8 @@ function wrap(mark) {
 
 /* ---------------- State and saving ---------------- */
 
-const N = { date: null, mtime: 0, saved: "", view: null, timer: null, saving: false };
+const N = { path: null, date: null, mtime: 0, saved: "", view: null, timer: null, saving: false }; // date is set only for daily notes
+const dailyPath = (date) => `Daily/${date}.md`;
 
 function setStatus(text, warn = false) {
   const el = $("#note-status");
@@ -142,9 +143,9 @@ async function save() {
   const text = N.view.state.doc.toString();
   setStatus("SAVING…");
   try {
-    const r = await fetch("/api/notes", {
+    const r = await fetch("/api/notes/file", {
       method: "PUT", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ date: N.date, text, baseMtime: N.mtime }),
+      body: JSON.stringify({ path: N.path, text, baseMtime: N.mtime }),
     }).then((x) => x.json());
     if (r.error) throw new Error(r.error);
     if (r.conflict) {
@@ -153,9 +154,11 @@ async function save() {
       navigator.clipboard?.writeText(text).catch(() => {});
       return;
     }
+    const wasNew = !N.mtime;
     N.mtime = r.mtime;
     N.saved = text;
-    setStatus(`SAVED ${new Date().toLocaleTimeString("en-US", { hour12: false })} · Daily/${N.date}.md`);
+    setStatus(`SAVED ${new Date().toLocaleTimeString("en-US", { hour12: false })} · ${N.path}`);
+    if (wasNew) loadTree(); // a new daily note now exists on disk
   } catch (err) {
     setStatus(`NOT SAVED · ${err.message.toUpperCase()}`, true);
   } finally {
@@ -165,30 +168,45 @@ async function save() {
 }
 
 function load(note, status) {
-  N.date = note.date;
+  N.path = note.path;
+  N.date = note.path.startsWith("Daily/") ? note.path.slice(6, 16) : null;
   N.mtime = note.mtime;
   N.saved = note.text;
   N.view.setState(makeState(note.text));
-  $("#note-date").textContent = label(note.date);
-  $("#note-today").classList.toggle("on", note.date === todayStr());
-  setStatus(status || (note.exists ? `Daily/${note.date}.md` : `NEW NOTE · SAVES TO Daily/${note.date}.md`));
+  const daily = !!N.date;
+  for (const id of ["#note-prev", "#note-next", "#note-today"]) $(id).hidden = !daily; // day navigation only makes sense for daily notes
+  $("#note-date").textContent = daily ? label(N.date) : note.path.replace(/\.md$/, "").split("/").join(" / ").toUpperCase();
+  $("#note-today").classList.toggle("on", N.date === todayStr());
+  setStatus(status || (note.exists ? note.path : `NEW NOTE · SAVES TO ${note.path}`));
+  T.sel = note.path;
+  renderTree();
 }
 
-async function open(date = todayStr()) {
-  await save(); // never drop unsaved text when switching days
-  const note = await fetch(`/api/notes?date=${date}`).then((r) => r.json());
+/**
+ * Opens a note by path, saving the current one first.
+ *
+ * Args:
+ *   notePath: Path relative to lifeos (Daily/... or Notes/...).
+ */
+async function openPath(notePath) {
+  await save(); // never drop unsaved text when switching notes
+  const note = await fetch(`/api/notes/file?path=${encodeURIComponent(notePath)}`).then((r) => r.json());
+  if (note.error) return setStatus(`CAN'T OPEN · ${note.error.toUpperCase()}`, true);
   load(note);
   N.view.focus();
 }
 
+const open = (date = todayStr()) => openPath(dailyPath(date));
+
 async function poll() {
   if (!N.view || dirty() || N.saving || !$("#tab-notes").classList.contains("on")) return;
-  const note = await fetch(`/api/notes?date=${N.date}`).then((r) => r.json()).catch(() => null);
-  if (note && Math.abs(note.mtime - N.mtime) > 1 && !dirty()) {
+  const note = await fetch(`/api/notes/file?path=${encodeURIComponent(N.path)}`).then((r) => r.json()).catch(() => null);
+  if (note && !note.error && Math.abs(note.mtime - N.mtime) > 1 && !dirty()) {
     const head = Math.min(N.view.state.selection.main.head, note.text.length);
     load(note, "UPDATED FROM DISK");
     N.view.dispatch({ selection: { anchor: head } });
   }
+  loadTree(); // folders and notes made in Obsidian or by a job
 }
 
 function makeState(doc) {
@@ -221,11 +239,108 @@ function makeState(doc) {
   });
 }
 
+
+/* ---------------- File tree ---------------- */
+
+// Daily/ (every daily note, today's included even before it exists) and Notes/ (folders and evergreen notes).
+// Folders expand and collapse; what is collapsed is remembered in this browser.
+const T = { data: null, sel: null, collapsed: new Set(), json: "" };
+try { T.collapsed = new Set(JSON.parse(localStorage.getItem("notes-collapsed") || "[]")); } catch { /* no storage */ }
+const saveCollapsed = () => { try { localStorage.setItem("notes-collapsed", JSON.stringify([...T.collapsed])); } catch { /* no storage */ } };
+const escHtml = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+async function loadTree() {
+  try {
+    const d = await fetch("/api/notes/tree").then((r) => r.json());
+    const json = JSON.stringify(d);
+    if (json === T.json) return;
+    T.json = json; T.data = d;
+    renderTree();
+  } catch { /* console restarting: keep what we have */ }
+}
+
+function nodeHtml(n, depth) {
+  const pad = `style="padding-left:${8 + depth * 14}px"`;
+  if (n.type === "file") return `<div class="tn file ${n.path === T.sel ? "on" : ""}" role="treeitem" data-path="${escHtml(n.path)}" ${pad}><span class="tg">·</span>${escHtml(n.name)}</div>`;
+  const open = !T.collapsed.has(n.path);
+  return `<div class="tn dir ${n.path === T.sel ? "on" : ""}" role="treeitem" aria-expanded="${open}" data-dir="${escHtml(n.path)}" ${pad}><span class="tg">${open ? "▾" : "▸"}</span>${escHtml(n.name)}</div>`
+    + (open ? n.children.map((c) => nodeHtml(c, depth + 1)).join("") || `<div class="tn empty" style="padding-left:${8 + (depth + 1) * 14}px">empty</div>` : "");
+}
+
+function renderTree() {
+  const d = T.data;
+  if (!d) return;
+  const daily = d.daily.some((x) => x.name === d.today) ? d.daily : [{ name: d.today, path: dailyPath(d.today) }, ...d.daily];
+  const roots = [
+    { type: "dir", name: "Daily", path: "Daily", children: daily.map((x) => ({ type: "file", name: x.name + (x.name === d.today ? " (today)" : ""), path: x.path })) },
+    { type: "dir", name: "Notes", path: "Notes", children: d.notes },
+  ];
+  $("#note-tree").innerHTML = roots.map((r) => nodeHtml(r, 0)).join("");
+}
+
+/** The Notes/ folder a new note or folder would go in: the selected folder, or the selected note's folder. */
+function targetDir() {
+  const sel = T.sel || "";
+  if (!sel.startsWith("Notes")) return "Notes";
+  return sel.endsWith(".md") ? sel.slice(0, sel.lastIndexOf("/")) : sel;
+}
+
+let creating = null; // "note" | "folder" while the name box is open
+
+function askName(kind) {
+  creating = kind;
+  const dir = targetDir();
+  $("#tree-form-label").textContent = `NEW ${kind.toUpperCase()} IN ${dir}/`;
+  $("#tree-form-err").textContent = "";
+  $("#tree-form").hidden = false;
+  $("#tree-name").value = "";
+  $("#tree-name").focus();
+}
+
+function closeName() { creating = null; $("#tree-form").hidden = true; }
+
+async function createItem() {
+  const name = $("#tree-name").value.trim();
+  if (!name) return;
+  const dir = targetDir();
+  const r = await fetch(creating === "note" ? "/api/notes/new" : "/api/notes/folder", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dir, name }),
+  }).then((x) => x.json()).catch(() => ({ error: "console not reachable" }));
+  if (r.error) { $("#tree-form-err").textContent = r.error; return; }
+  const kind = creating;
+  closeName();
+  T.collapsed.delete(dir); saveCollapsed(); // make sure the new item is visible
+  T.json = "";
+  await loadTree();
+  if (kind === "note") await openPath(r.path);
+  else { T.sel = r.path; renderTree(); }
+}
+
+$("#tree-new-note").addEventListener("click", () => askName("note"));
+$("#tree-new-folder").addEventListener("click", () => askName("folder"));
+$("#tree-name").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") createItem();
+  else if (e.key === "Escape") closeName();
+});
+$("#note-tree").addEventListener("click", (e) => {
+  const row = e.target.closest(".tn");
+  if (!row) return;
+  if (row.dataset.path) return openPath(row.dataset.path);
+  if (row.dataset.dir) {
+    const p = row.dataset.dir;
+    T.collapsed.has(p) ? T.collapsed.delete(p) : T.collapsed.add(p);
+    saveCollapsed();
+    T.sel = p;
+    renderTree();
+  }
+});
+loadTree();
+
 /* ---------------- Wiring ---------------- */
 
 N.view = new EditorView({ state: makeState(""), parent: $("#note-editor") });
-$("#note-prev").addEventListener("click", () => open(shift(N.date, -1)));
-$("#note-next").addEventListener("click", () => open(shift(N.date, 1)));
+$("#note-prev").addEventListener("click", () => N.date && open(shift(N.date, -1)));
+$("#note-next").addEventListener("click", () => N.date && open(shift(N.date, 1)));
 $("#note-today").addEventListener("click", () => open(todayStr()));
 addEventListener("beforeunload", () => { if (dirty()) save(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });

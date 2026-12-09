@@ -1,0 +1,5 @@
+#!/bin/bash
+# Skip the run (no Claude session) until the one-time Google sign-in has been done:
+# `python3 -I jobs/calendar-sync/sync.py auth` (see README.md).
+[[ -n "${SKIP_PRECHECK:-}" ]] && exit 0
+[[ -f "$HOME/.local/state/lifeos/calendar-sync/token.json" ]]

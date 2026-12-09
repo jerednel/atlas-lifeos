@@ -47,6 +47,7 @@
         <nav id="tabs">
           <button data-tab="comms" class="on">COMMS</button>
           <button data-tab="focus">FOCUS</button>
+          <button data-tab="board">BOARD</button>
           <button data-tab="notes">NOTES</button>
           <button data-tab="feed">FEED <b id="feed-badge"></b></button>
           <button data-tab="sys">SYS</button>
@@ -78,6 +79,10 @@
               <section id="focus-side" aria-label="Today's meetings and open asks"></section>
             </div>
           </div>
+          <div class="tab" id="tab-board">
+            <div class="toolbar"><span>ACTIONS BOARD · localhost:4747</span><a href="http://localhost:4747" target="_blank" rel="noopener">OPEN IN BROWSER</a></div>
+            <iframe id="board-frame" title="Actions board" style="flex:1;border:0;width:100%;background:#fff"></iframe>
+          </div>
           <div class="tab" id="tab-notes">
             <div class="toolbar">
               <span class="note-nav">
@@ -89,6 +94,11 @@
               <span id="note-status"></span>
             </div>
             <div class="notes-body">
+              <aside id="note-side" aria-label="Notes">
+                <div class="side-bar"><button id="tree-new-note" title="New evergreen note in the selected Notes folder">+ NOTE</button><button id="tree-new-folder" title="New folder in the selected Notes folder">+ FOLDER</button></div>
+                <form id="tree-form" hidden onsubmit="return false"><span id="tree-form-label"></span><input id="tree-name" spellcheck="false" autocomplete="off" /><span id="tree-form-err"></span></form>
+                <div id="note-tree" role="tree"></div>
+              </aside>
               <div id="note-editor"></div>
               <section id="today" tabindex="0" aria-label="Today"></section>
             </div>

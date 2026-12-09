@@ -2,11 +2,13 @@
 //   GET  /api/state        feed, job health, chat transcript, short-term memory
 //   GET  /api/events       server-sent events: feed updates and live chat
 //   POST /api/chat         { text }  send a message (or "/new" to close the thread)
+//   POST /api/imessage     { text } a text from the iMessage bridge, answered in today's thread: { ok, reply }
 //   POST /api/interrupt    stop the current answer
 //   POST /api/warm         start the chat process early (sent when typing starts)
 //   POST /api/permission   { id, answer: "allow" | "always" | "deny" }
 //   GET  /api/notes?date=  a daily note (Daily/YYYY-MM-DD.md); PUT { date, text, baseMtime } saves it
 //   GET  /api/notes/list   dates that have a note
+//   GET  /api/notes/tree   the sidebar tree (Daily/ and Notes/); GET/PUT /api/notes/file?path=; POST /api/notes/folder and /api/notes/new { dir, name } (under Notes/ only)
 //   GET  /api/today        the TODAY panel; POST /api/today/act { id, op } triages; POST /api/today/shutdown { top3 }
 //   GET  /api/focus        the FOCUS tab (Copilot/focus.json + the user's overrides); POST /api/focus/act { id, op }; POST /api/focus/agent { id, engine } sends a thread to an agent; POST /api/focus/now runs the copilot
 //   POST /api/today/agent  { id } sends a board action to a new context agent (or returns the one already on it)
@@ -19,14 +21,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { scanFeed, jobHealth, watchFeed } from "./lib/feed.mjs";
 import { buildShortTerm, actionStats } from "./lib/memory.mjs";
-import { send, newThread, interrupt, answerPermission, chatState, onChatEvent, warm, postNudge } from "./lib/chat.mjs";
+import { send, newThread, interrupt, answerPermission, chatState, onChatEvent, warm, postNudge, postDigest, sendFromText, startTextSync, textProgress } from "./lib/chat.mjs";
 import { LIFEOS, STATE, today, readJson, writeJson } from "./lib/paths.mjs";
-import { readNote, saveNote, listNotes, flushCommits } from "./lib/notes.mjs";
+import { readNote, saveNote, listNotes, flushCommits, readPath, savePath, noteTree, makeFolder, makeNote } from "./lib/notes.mjs";
 import { todayView, triage, shutdown, sendToAgent } from "./lib/today.mjs";
 import { worklogView } from "./lib/worklog.mjs";
 import { focusView, focusAct, whatNow, watchFocus, threadToAgent } from "./lib/focus.mjs";
 import { WebSocketServer } from "ws";
-import { ENGINES, initAgents, listAgents, listRepos, createAgent, attach, stopAgent, stopAll, hook, diff, merge, removeAgent, setFocus, updateAgent } from "./lib/agents.mjs";
+import { ENGINES, initAgents, listAgents, listRepos, createAgent, textAgentTurn, startTextAgent, startTextAgentOnWorktree, resumeTextAgent, attach, stopAgent, stopAll, hook, diff, merge, removeAgent, setFocus, updateAgent } from "./lib/agents.mjs";
 
 const PORT = Number(process.env.PORT || 4748);
 const PUBLIC = path.join(import.meta.dirname, "public");
@@ -51,13 +53,22 @@ const SEEN_FILE = path.join(STATE, "nudges-seen.json");
 const isNudge = (e) => ["heartbeat", "copilot"].includes(e.job) && ["ok", "alert"].includes(e.status);
 let seen = new Set(readJson(SEEN_FILE, null) ?? feed.filter(isNudge).map((e) => e.id));
 writeJson(SEEN_FILE, [...seen]);
+// Reports that land within a few seconds of each other are collected, then posted as one message:
+// a single report goes through as is, several become a digest (see postDigest in lib/chat.mjs).
+let batch = [], batchTimer = null;
+function flushNudges() {
+  const items = batch; batch = []; batchTimer = null;
+  if (items.length === 1) postNudge(items[0].text, items[0].source).catch((err) => console.error(`nudge failed: ${err.message}`));
+  else if (items.length) postDigest(items).catch((err) => console.error(`digest failed: ${err.message}`));
+}
 function postNewNudges() {
   const fresh = feed.filter((e) => isNudge(e) && !seen.has(e.id)).reverse(); // oldest first
-  for (const e of fresh) {
-    seen.add(e.id);
-    postNudge(e.text, e.id).catch((err) => console.error(`nudge failed: ${err.message}`));
+  for (const e of fresh) { seen.add(e.id); batch.push({ text: e.text, source: e.id }); }
+  if (fresh.length) {
+    writeJson(SEEN_FILE, [...seen].slice(-500));
+    clearTimeout(batchTimer);
+    batchTimer = setTimeout(flushNudges, 4000);
   }
-  if (fresh.length) writeJson(SEEN_FILE, [...seen].slice(-500));
 }
 
 watchFeed(() => {
@@ -105,6 +116,27 @@ const routes = {
     else send(msg).catch((err) => broadcast("chat:status", { text: err.message })); // streams over SSE
     return { ok: true };
   },
+  "GET /api/imessage/progress": () => textProgress(), // tool names so far in the running text turn, for the phone's status
+  "POST /api/imessage": async (req) => { // { text } from the iMessage bridge; answers with Atlas's reply
+    const { text = "", via = "imessage" } = await body(req);
+    if (!text.trim()) return { ok: false, error: "empty" };
+    try { return { ok: true, reply: await sendFromText(text.trim(), ["telegram", "imessage"].includes(via) ? via : "imessage") }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  },
+  "POST /api/imessage/agent": async (req) => { // { op: "start", actionId } | { op: "resume", agentId } | { op: "turn", agentId, text }, from the iMessage bridge
+    const b = await body(req);
+    try {
+      if (b.op === "start") return { ok: true, ...(await startTextAgent(b.actionId)) };
+      if (b.op === "task") { // a new agent on an existing worktree, briefed with the recent thread
+        const ctx = chatState().messages.filter((m) => ["user", "atlas"].includes(m.role) && m.text).slice(-14)
+          .map((m) => `${m.role === "user" ? "the user" : "Atlas"}: ${m.text.slice(0, 700)}`).join("\n");
+        return { ok: true, ...(await startTextAgentOnWorktree(String(b.text || ""), String(b.hint || ""), ctx)) };
+      }
+      if (b.op === "resume") return { ok: true, ...(await resumeTextAgent(b.agentId)) };
+      if (b.op === "turn") return { ok: true, ...(await textAgentTurn(b.agentId, String(b.text || ""))) };
+      return { ok: false, error: "unknown op" };
+    } catch (err) { return { ok: false, error: err.message }; }
+  },
   "POST /api/interrupt": async () => ({ ok: await interrupt() }),
   "POST /api/warm": () => { warm(); return { ok: true }; }, // the UI calls this as the user starts typing
   "GET /api/notes": (req) => readNote(new URL(req.url, "http://x").searchParams.get("date") || today()),
@@ -112,6 +144,11 @@ const routes = {
     const { date, text = "", baseMtime } = await body(req);
     return saveNote(date, text, baseMtime);
   },
+  "GET /api/notes/tree": () => ({ ...noteTree(), today: today() }),
+  "GET /api/notes/file": (req) => readPath(new URL(req.url, "http://x").searchParams.get("path")),
+  "PUT /api/notes/file": async (req) => { const { path: p, text = "", baseMtime } = await body(req); return savePath(p, text, baseMtime); },
+  "POST /api/notes/folder": async (req) => { const { dir, name } = await body(req); return makeFolder(dir, name); },
+  "POST /api/notes/new": async (req) => { const { dir, name } = await body(req); return makeNote(dir, name); },
   "GET /api/notes/list": () => ({ dates: listNotes(), today: today() }),
   "GET /api/today": () => todayView(),
   "GET /api/focus": () => focusView(),
@@ -126,6 +163,7 @@ const routes = {
     return r;
   },
   "POST /api/today/shutdown": async (req) => shutdown(await body(req)),
+  "GET /api/today/agents": () => ({ byAction: Object.fromEntries(listAgents().filter((a) => a.action && !a.archived && a.engine !== "copilot").map((a) => [a.action, { id: a.id, status: a.status, live: a.live }])) }), // for the board's "open agent" marks
   "POST /api/today/agent": async (req) => sendToAgent(await body(req)), // { id } board action -> context agent
   "GET /api/agents": () => ({ agents: listAgents(), repos: listRepos().map((r) => r.name), engines: ENGINES }),
   "POST /api/agents": async (req) => createAgent(await body(req)),
@@ -145,8 +183,17 @@ const routes = {
   },
 };
 
+// The Actions board (another origin) calls POST /api/today/agent for its "Send to agent" buttons.
+const BOARD_ORIGINS = new Set(["http://localhost:4747", "http://127.0.0.1:4747"]);
+
 const server = http.createServer(async (req, res) => {
   const route = `${req.method} ${req.url.split("?")[0]}`;
+  const origin = req.headers.origin;
+  if (BOARD_ORIGINS.has(origin) && ["/api/today/agent", "/api/today/agents"].includes(req.url.split("?")[0])) {
+    res.setHeader("access-control-allow-origin", origin);
+    res.setHeader("access-control-allow-headers", "content-type");
+    if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
+  }
   if (route === "GET /api/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
     res.write(": hello\n\n");
@@ -171,6 +218,7 @@ server.on("upgrade", (req, socket, head) => {
 });
 server.listen(PORT, "127.0.0.1", () => console.log(`Atlas console on http://localhost:${PORT} (lifeos: ${LIFEOS})`));
 
+startTextSync(); // import iMessage traffic (apps/atlas-imessage) into the thread
 setInterval(() => broadcast("ping", Date.now()), 25000); // keeps the SSE stream open through idle proxies
 
 // Atlas.app stops the server with SIGTERM on quit: commit any note edits still waiting first,

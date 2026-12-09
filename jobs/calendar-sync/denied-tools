@@ -1,0 +1,6 @@
+# calendar-sync only reads Glean and writes its state file. It never edits lifeos files or commits,
+# and the Google credentials are off limits.
+Edit(/~/lifeos/**)
+Read(/~/.local/state/lifeos/calendar-sync/client.json)
+Read(/~/.local/state/lifeos/calendar-sync/token.json)
+mcp__atlassian__transitionJiraIssue

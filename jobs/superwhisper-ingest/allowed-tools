@@ -1,0 +1,17 @@
+# Tools this job is meant to use (see jobs/run-job.sh). Passed to the agent as guidance; hard stops live in denied-tools.
+Read
+Glob
+Grep
+Edit
+Write
+Bash(python3 -I ~/lifeos/jobs/superwhisper-export/export.py)
+Bash(node ~/lifeos/apps/actions-board/bin/actions.mjs list*)
+Bash(node ~/lifeos/apps/actions-board/bin/actions.mjs add *)
+Bash(git -C ~/lifeos add *)
+Bash(git -C ~/lifeos commit *)
+Bash(git -C ~/lifeos status *)
+Bash(git -C ~/lifeos diff *)
+# Creating Meetings folders
+Bash(mkdir -p ~/lifeos/*)
+Bash(mkdir -p "~/lifeos/*)
+Bash(ls *)
